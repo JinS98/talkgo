@@ -13,6 +13,8 @@ const rejectedTokenCodes = new Set([
   'auth/user-disabled',
   'auth/user-not-found',
 ]);
+export const messagesPerMinute = 60;
+const minuteMs = 60_000;
 
 export function createFirebaseSocketServices(projectId: string): SocketServices & { close(): Promise<void> } {
   const app = initializeApp({ projectId }, 'talkgo-socket-server');
@@ -58,6 +60,7 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
       const messageRef = db.doc(`messages/${messageId}`);
       const memberRef = db.doc(`workspaces/${message.workspaceId}/members/${uid}`);
       const roomRef = db.doc(`${message.kind === 'channel' ? 'channels' : 'dmRooms'}/${message.roomId}`);
+      const quotaRef = db.doc(`chatRateLimits/${uid}`);
 
       return db.runTransaction(async (transaction): Promise<SaveMessageResult> => {
         const member = await transaction.get(memberRef);
@@ -81,7 +84,15 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
           return { status: 'duplicate', message: { ...message, messageId, senderId: uid, createdAt: createdAt.toDate().toISOString() } };
         }
 
+        const now = Date.now();
+        const windowStart = Math.floor(now / minuteMs) * minuteMs;
+        const quota = await transaction.get(quotaRef);
+        const count = quota.get('windowStart') === windowStart ? quota.get('count') : 0;
+        if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw new Error('메시지 전송 한도를 확인할 수 없습니다.');
+        if (count >= messagesPerMinute) return { status: 'rate_limited', retryAfterMs: windowStart + minuteMs - now };
+
         const createdAt = Timestamp.now();
+        transaction.set(quotaRef, { windowStart, count: count + 1 });
         transaction.create(messageRef, {
           workspaceId: message.workspaceId,
           sourceType: message.kind,

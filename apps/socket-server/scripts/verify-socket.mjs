@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -213,6 +214,8 @@ try {
   await ack(outsiderClient, 'message:send', message, 'FORBIDDEN');
   await ack(ownerClient, 'message:send', { ...message, roomId: 'foreign' }, 'FORBIDDEN');
   await ack(ownerClient, 'message:send', { ...message, content: '   ' }, 'INVALID_REQUEST');
+  await ack(ownerClient, 'message:send', { ...message, content: '가'.repeat(4001) }, 'INVALID_REQUEST');
+  await ack(ownerClient, 'message:send', { ...message, clientMessageId: 'x'.repeat(129) }, 'INVALID_REQUEST');
   failNextSave = true;
   await ack(ownerClient, 'message:send', { ...message, clientMessageId: 'failed-write' }, 'INTERNAL_ERROR');
   assert.equal((await db.collection('messages').get()).empty, true);
@@ -325,10 +328,41 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(ownerEvents.length, ownerEventsBeforeRetry + 1);
 
+  const untilNextMinute = 60000 - (Date.now() % 60000);
+  if (untilNextMinute < 15000) await delay(untilNextMinute + 50);
+  const quotaRef = db.doc(`chatRateLimits/${owner.uid}`);
+  const quotaWindow = Math.floor(Date.now() / 60000) * 60000;
+  await quotaRef.set({ windowStart: quotaWindow, count: 60 });
+  await assert.rejects(getDoc(doc(owner.clientDb, 'chatRateLimits', owner.uid)), (error) => error.code === 'permission-denied');
+  const duplicateAtLimit = await ack(ownerClient, 'message:send', lostAckMessage);
+  assert.equal(duplicateAtLimit.data.messageId, recoveredAck.data.messageId, 'Retry must not consume quota.');
+  await ack(ownerClient, 'message:send', { ...lostAckMessage, content: '다른 내용' }, 'CONFLICT');
+  await ack(ownerClient, 'message:send', { ...message, clientMessageId: 'over-limit' }, 'RATE_LIMITED');
+  await ack(ownerClient, 'message:send', { ...dm, clientMessageId: 'over-limit-dm', content: '차단' }, 'RATE_LIMITED');
+  assert.equal((await db.collection('messages').get()).size, 7);
+  assert.equal((await quotaRef.get()).get('count'), 60);
+
+  await quotaRef.set({ windowStart: quotaWindow - 60000, count: 60 });
+  const freshWindowAck = await ack(ownerClient, 'message:send', { ...message, clientMessageId: 'fresh-window' });
+  assert.equal((await db.doc(`messages/${freshWindowAck.data.messageId}`).get()).exists, true);
+  assert.equal((await quotaRef.get()).get('count'), 1);
+
+  await quotaRef.set({ windowStart: Math.floor(Date.now() / 60000) * 60000, count: 59 });
+  const { client: secondOwnerClient, connected: secondOwnerConnected } = openClient(url, owner.token);
+  await secondOwnerConnected;
+  await ack(secondOwnerClient, 'room:join', channel);
+  const cappedResults = await Promise.all([
+    ownerClient.timeout(10000).emitWithAck('message:send', { ...message, clientMessageId: 'cap-one' }),
+    secondOwnerClient.timeout(10000).emitWithAck('message:send', { ...message, clientMessageId: 'cap-two' }),
+  ]);
+  assert.deepEqual(cappedResults.map((result) => result.ok ? 'created' : result.error.code).sort(), ['RATE_LIMITED', 'created']);
+  assert.equal((await quotaRef.get()).get('count'), 60);
+  assert.equal((await db.collection('messages').get()).size, 9);
+
   await ack(ownerClient, 'room:leave', channel);
   await ack(ownerClient, 'message:send', { ...message, clientMessageId: 'after-leave' }, 'FORBIDDEN');
   assert.equal(outsiderEvents.length, 0);
-  assert.equal((await db.collection('messages').get()).size, 7);
+  assert.equal((await db.collection('messages').get()).size, 9);
 
   console.log('Firebase auth, channel/DM access, transactional message storage, deduplication, ACK, and recipient filtering passed.');
 } finally {

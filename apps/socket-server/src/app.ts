@@ -21,7 +21,8 @@ export type SaveMessageResult =
   | { status: 'created'; message: CreatedMessage }
   | { status: 'duplicate'; message: CreatedMessage }
   | { status: 'forbidden' }
-  | { status: 'conflict' };
+  | { status: 'conflict' }
+  | { status: 'rate_limited'; retryAfterMs: number };
 
 export interface SocketAppOptions {
   allowedOrigins: readonly string[];
@@ -62,6 +63,7 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
   });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, { identity: SocketIdentity }>(httpServer, {
+    maxHttpBufferSize: 32 * 1024,
     cors: { origin: [...origins], methods: ['GET', 'POST'] },
     allowRequest: (request, callback) => callback(null, typeof request.headers.origin === 'string' && origins.has(request.headers.origin)),
   });
@@ -222,6 +224,11 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
         }
         if (result.status === 'conflict') {
           if (typeof ack === 'function') ack(failure('CONFLICT', '이미 다른 내용으로 사용한 메시지 ID입니다.'));
+          return;
+        }
+        if (result.status === 'rate_limited') {
+          const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+          if (typeof ack === 'function') ack(failure('RATE_LIMITED', `1분에 최대 60개까지 보낼 수 있습니다. ${seconds}초 후 다시 시도해 주세요.`));
           return;
         }
         if (typeof ack === 'function') ack({ ok: true, data: { messageId: result.message.messageId } });

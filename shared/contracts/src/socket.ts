@@ -1,7 +1,7 @@
 export type SocketProtocolVersion = 1;
 
 export type RoomKind = 'channel' | 'dm';
-export type SocketErrorCode = 'INVALID_REQUEST' | 'FORBIDDEN' | 'CONFLICT' | 'AUTH_EXPIRED' | 'FEATURE_NOT_READY' | 'INTERNAL_ERROR';
+export type SocketErrorCode = 'INVALID_REQUEST' | 'FORBIDDEN' | 'CONFLICT' | 'RATE_LIMITED' | 'AUTH_EXPIRED' | 'FEATURE_NOT_READY' | 'INTERNAL_ERROR';
 
 export interface RoomTarget {
   workspaceId: string;

@@ -472,6 +472,23 @@ try {
   await visibleOnce(ownerPage, 'offline gap 34');
   assert.ok((await db.collection('messages').get()).size >= 70);
 
+  const untilNextMinute = 60000 - (Date.now() % 60000);
+  if (untilNextMinute < 10000) await delay(untilNextMinute + 50);
+  const quotaRef = db.doc(`chatRateLimits/${owner.uid}`);
+  const quotaWindow = Math.floor(Date.now() / 60000) * 60000;
+  await quotaRef.set({ windowStart: quotaWindow, count: 60 });
+  const beforeLimitedSend = (await db.collection('messages').get()).size;
+  await ownerPage.getByRole('textbox', { name: '메시지 입력' }).fill('rate limit retry sample');
+  await ownerPage.getByRole('button', { name: '전송', exact: true }).click();
+  const limitedMessage = ownerPage.getByRole('listitem').filter({ hasText: 'rate limit retry sample' });
+  await limitedMessage.getByText('전송 실패').waitFor();
+  await ownerPage.getByText(/1분에 최대 60개까지 보낼 수 있습니다/).waitFor();
+  assert.equal((await db.collection('messages').get()).size, beforeLimitedSend);
+  await quotaRef.set({ windowStart: quotaWindow - 60000, count: 60 });
+  await limitedMessage.getByRole('button', { name: '다시 시도' }).click();
+  await limitedMessage.getByText('전송됨').waitFor();
+  assert.equal((await db.collection('messages').get()).size, beforeLimitedSend + 1);
+
   const calendarNow = Timestamp.now();
   const calendarDue = Timestamp.fromMillis(calendarNow.toMillis() + 2 * 86400000);
   const calendarBatch = db.batch();
@@ -492,7 +509,7 @@ try {
   await dayDialog.getByRole('button').first().click();
   await dayDialog.waitFor({ state: 'hidden' });
   assert.deepEqual(browserErrors, []);
-  console.log('PASS: two Chrome sessions verified board scopes, search, task progress, review notifications, live messages, and calendar overflow.');
+  console.log('PASS: two Chrome sessions verified board scopes, search, task progress, review notifications, live messages, rate limit retry, and calendar overflow.');
 } catch (error) {
   console.error('Live chat browser state:', { url: ownerPage?.url(), browserErrors, body: (await ownerPage?.locator('body').innerText().catch(() => ''))?.slice(0, 1400) });
   throw error;
