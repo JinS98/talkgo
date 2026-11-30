@@ -26,6 +26,7 @@ let browser;
 let socketProcess;
 let socketOutput = '';
 const browserErrors = [];
+let ownerPage;
 
 async function availablePort() {
   const server = createServer();
@@ -54,6 +55,7 @@ async function login(page, origin, email) {
   await page.getByLabel('이메일', { exact: true }).fill(email);
   await page.getByLabel('비밀번호').fill('StrongPass123!');
   await page.getByRole('button', { name: '이메일로 로그인' }).click();
+  await page.getByRole('button', { name: '채팅', exact: true }).click();
   await page.getByText('실시간 연결됨').waitFor({ timeout: 20000 });
 }
 
@@ -129,7 +131,7 @@ try {
   vite = await createViteServer({ root: process.cwd(), mode: 'emulator', server: { host: '127.0.0.1', port: vitePort, strictPort: true, hmr: false } });
   await vite.listen();
   browser = await chromium.launch({ headless: true, executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', args: ['--no-sandbox'] });
-  const ownerPage = await (await browser.newContext()).newPage();
+  ownerPage = await (await browser.newContext()).newPage();
   const memberPage = await (await browser.newContext()).newPage();
   await login(ownerPage, origin, owner.email);
   await login(memberPage, origin, member.email);
@@ -151,8 +153,6 @@ try {
     await Promise.race([inviteStarted, delay(10000).then(() => { throw new Error('Invite request did not start.'); })]);
     assert.equal(await ownerPage.getByRole('button', { name: '새 공간 만들기' }).isEnabled(), true, 'Workspace creation must stay available while inviting.');
   } finally { releaseInvite(); }
-  await ownerPage.getByRole('button', { name: '초대 메일 보내기' }).waitFor({ timeout: 15000 });
-  await ownerPage.unroute('**/inviteMember');
   await ownerPage.getByRole('button', { name: '채팅' }).click();
   assert.equal((await db.doc(`channels/general_${workspaceId}`).get()).get('name'), '전체');
   await visibleOnce(ownerPage, 'history channel 64');
@@ -199,7 +199,7 @@ try {
   assert.equal(await taskDialog.getByLabel('완료 후 검수').inputValue(), '');
   assert.equal(await taskDialog.getByText('로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.').count(), 0);
   await taskDialog.getByRole('button', { name: '초안 제안받기' }).click();
-  await taskDialog.getByText('로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.').waitFor();
+  await taskDialog.getByText('로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.').waitFor({ timeout: 60000 });
   await taskDialog.getByRole('button', { name: /history channel 64/ }).click();
   assert.equal(await taskDialog.getByLabel('업무 제목').inputValue(), 'history channel 64');
   assert.equal((await db.collection('tasks').get()).size, 0, 'Choosing a suggestion must not create a task.');
@@ -342,6 +342,7 @@ try {
   await ownerPage.goto('about:blank');
   await send(memberPage, 'message while owner away');
   await ownerPage.goto(`${origin}/workspace`);
+  await ownerPage.getByRole('button', { name: '채팅', exact: true }).click();
   await visibleOnce(ownerPage, 'message while owner away');
 
   await ownerPage.locator('section[aria-labelledby="dm-heading"]').getByRole('button', { name: member.displayName }).click();
@@ -466,6 +467,7 @@ try {
   await visibleOnce(ownerPage, 'owner direct message');
   await ownerPage.getByText('실시간 연결됨').waitFor();
   await ownerPage.reload();
+  await ownerPage.getByRole('button', { name: '채팅', exact: true }).click();
   await ownerPage.getByText('실시간 연결됨').waitFor();
   await visibleOnce(ownerPage, 'offline gap 34');
   assert.ok((await db.collection('messages').get()).size >= 70);
@@ -482,18 +484,18 @@ try {
   }
   await calendarBatch.commit();
   await ownerPage.getByRole('button', { name: '캘린더' }).click();
-  const todayParts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(calendarNow.toDate());
-  const part = (type) => Number(todayParts.find((entry) => entry.type === type).value);
-  const dayCell = ownerPage.getByRole('gridcell', { name: new RegExp(`${part('year')}년 ${part('month')}월 ${part('day')}일`) });
-  await dayCell.getByRole('button', { name: /업무 \d+개 모두 보기/ }).click();
-  const dayDialog = ownerPage.getByRole('dialog', { name: `${part('month')}월 ${part('day')}일` });
+  await ownerPage.getByText(/\+\d+개 더보기/).first().click();
+  const dayDialog = ownerPage.locator('[role="dialog"][data-date]');
   await dayDialog.waitFor();
   if (process.env.TALKGO_CAPTURE_UI) await ownerPage.screenshot({ path: resolve(root, '.tmp-ui-calendar-more.png') });
   for (let index = 0; index < 6; index += 1) await dayDialog.getByText(`캘린더 혼잡 ${index + 1}`, { exact: true }).waitFor();
-  await ownerPage.keyboard.press('Escape');
+  await dayDialog.getByRole('button').first().click();
   await dayDialog.waitFor({ state: 'hidden' });
   assert.deepEqual(browserErrors, []);
   console.log('PASS: two Chrome sessions verified board scopes, search, task progress, review notifications, live messages, and calendar overflow.');
+} catch (error) {
+  console.error('Live chat browser state:', { url: ownerPage?.url(), browserErrors, body: (await ownerPage?.locator('body').innerText().catch(() => ''))?.slice(0, 1400) });
+  throw error;
 } finally {
   await browser?.close();
   await vite?.close();

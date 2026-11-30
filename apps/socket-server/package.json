@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev": "npm run build && node dist/index.js",
     "start": "node dist/index.js",
-    "verify:socket": "node scripts/verify-socket.mjs"
+    "verify:socket": "node scripts/verify-socket.mjs",
+    "compare:transports": "node scripts/compare-transports.mjs"
   },
   "dependencies": {
     "@talkgo/contracts": "0.0.1",

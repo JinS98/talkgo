@@ -40,6 +40,7 @@ async function login(page, origin, email) {
   await page.getByLabel('이메일', { exact: true }).fill(email);
   await page.getByLabel('비밀번호').fill('StrongPass123!');
   await page.getByRole('button', { name: '이메일로 로그인' }).click();
+  await page.getByRole('button', { name: '채팅', exact: true }).click();
   await page.getByText('실시간 연결됨').waitFor({ timeout: 20000 });
 }
 
