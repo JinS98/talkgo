@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Server } from 'socket.io';
-import type { ClientToServerEvents, CreatedMessage, RoomTarget, SendMessageRequest, ServerToClientEvents, SocketAck, SocketErrorCode, SocketProtocolVersion } from '@talkgo/contracts';
+import type { ClientToServerEvents, CreatedMessage, RoomReadMarker, RoomTarget, SendMessageRequest, ServerToClientEvents, SocketAck, SocketErrorCode, SocketProtocolVersion } from '@talkgo/contracts';
 
 const protocolVersion: SocketProtocolVersion = 1;
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -14,13 +14,18 @@ export interface SocketIdentity {
 export interface SocketServices {
   verifyIdentity(token: string): Promise<SocketIdentity | null>;
   canAccessRoom(uid: string, target: RoomTarget): Promise<boolean>;
+  canAccessWorkspace(uid: string, workspaceId: string): Promise<boolean>;
+  canMessageRoom(uid: string, target: RoomTarget): Promise<boolean>;
   saveMessage(uid: string, message: SendMessageRequest): Promise<SaveMessageResult>;
+  markRoomRead(uid: string, target: RoomTarget, messageId: string): Promise<boolean>;
+  getRoomReads(uid: string, target: RoomTarget): Promise<RoomReadMarker[]>;
 }
 
 export type SaveMessageResult =
   | { status: 'created'; message: CreatedMessage }
   | { status: 'duplicate'; message: CreatedMessage }
   | { status: 'forbidden' }
+  | { status: 'blocked' }
   | { status: 'conflict' }
   | { status: 'rate_limited'; retryAfterMs: number };
 
@@ -40,6 +45,10 @@ function targetFrom(value: unknown): RoomTarget | null {
 
 function roomName(target: RoomTarget): string {
   return `workspace/${target.workspaceId}/${target.kind}/${target.roomId}`;
+}
+
+function presenceRoomName(workspaceId: string): string {
+  return `presence/${workspaceId}`;
 }
 
 function failure<T>(code: SocketErrorCode, message: string): SocketAck<T> {
@@ -118,6 +127,53 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
     }));
   }
 
+  async function authorizedPresenceUsers(workspaceId: string): Promise<string[]> {
+    const name = presenceRoomName(workspaceId);
+    const users = new Set<string>();
+    await Promise.all([...(io.sockets.adapter.rooms.get(name) ?? [])].map(async (socketId) => {
+      const participant = io.sockets.sockets.get(socketId);
+      if (!participant?.connected || !participant.rooms.has(name)) return;
+      if (participant.data.identity.expiresAt <= Date.now()) { participant.disconnect(true); return; }
+      try {
+        if (!await services.canAccessWorkspace(participant.data.identity.uid, workspaceId)) {
+          await participant.leave(name);
+          return;
+        }
+        users.add(participant.data.identity.uid);
+      } catch { /* An unavailable permission check cannot grant visibility. */ }
+    }));
+    return [...users];
+  }
+
+  async function deliverPresence(workspaceId: string, userId: string, online: boolean): Promise<void> {
+    const name = presenceRoomName(workspaceId);
+    await Promise.all([...(io.sockets.adapter.rooms.get(name) ?? [])].map(async (socketId) => {
+      const recipient = io.sockets.sockets.get(socketId);
+      if (!recipient?.connected || !recipient.rooms.has(name)) return;
+      if (recipient.data.identity.expiresAt <= Date.now()) { recipient.disconnect(true); return; }
+      try {
+        if (!await services.canAccessWorkspace(recipient.data.identity.uid, workspaceId)) {
+          await recipient.leave(name);
+          return;
+        }
+        if (recipient.connected && recipient.rooms.has(name)) recipient.emit('presence:changed', { workspaceId, userId, online });
+      } catch { /* Fail closed when membership cannot be checked. */ }
+    }));
+  }
+
+  async function deliverRead(target: RoomTarget, marker: RoomReadMarker): Promise<void> {
+    const name = roomName(target);
+    await Promise.all([...(io.sockets.adapter.rooms.get(name) ?? [])].map(async (socketId) => {
+      const recipient = io.sockets.sockets.get(socketId);
+      if (!recipient?.connected || !recipient.rooms.has(name)) return;
+      if (recipient.data.identity.expiresAt <= Date.now()) { recipient.disconnect(true); return; }
+      try {
+        if (!await services.canAccessRoom(recipient.data.identity.uid, target)) { await recipient.leave(name); return; }
+        if (recipient.connected && recipient.rooms.has(name)) recipient.emit('room:read:changed', { ...target, ...marker });
+      } catch { /* Permission lookup failure does not deliver read state. */ }
+    }));
+  }
+
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token || token.length > 8192) {
@@ -140,11 +196,18 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
   io.on('connection', (socket) => {
     const identity = socket.data.identity;
     const activeTyping = new Map<string, RoomTarget>();
+    const presenceWorkspaces = new Set<string>();
     const expiryTimer = setTimeout(() => socket.disconnect(true), Math.max(0, identity.expiresAt - Date.now()));
     socket.on('disconnect', () => {
       clearTimeout(expiryTimer);
       for (const target of activeTyping.values()) void deliverTyping(target, identity.uid, false, socket.id);
       activeTyping.clear();
+      for (const workspaceId of presenceWorkspaces) {
+        void authorizedPresenceUsers(workspaceId).then((users) => {
+          if (!users.includes(identity.uid)) return deliverPresence(workspaceId, identity.uid, false);
+        }).catch((error: unknown) => console.error('Presence disconnect update failed', error));
+      }
+      presenceWorkspaces.clear();
     });
     socket.emit('server:ready', { protocolVersion });
 
@@ -189,7 +252,8 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
         const target = await authorize(rawTarget, ack, false);
         if (!target) return;
         await socket.join(roomName(target));
-        if (typeof ack === 'function') ack({ ok: true, data: { joined: true } });
+        const readMarkers = await services.getRoomReads(identity.uid, target);
+        if (typeof ack === 'function') ack({ ok: true, data: { joined: true, readMarkers } });
       });
     });
 
@@ -202,6 +266,51 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
         }
         await socket.leave(roomName(target));
         if (activeTyping.delete(roomName(target))) void deliverTyping(target, identity.uid, false, socket.id);
+        if (typeof ack === 'function') ack({ ok: true, data: { left: true } });
+      });
+    });
+
+    socket.on('presence:join', (payload, ack) => {
+      run(ack, async () => {
+        const workspaceId = payload?.workspaceId;
+        if (typeof workspaceId !== 'string' || !idPattern.test(workspaceId)) {
+          if (typeof ack === 'function') ack(failure('INVALID_REQUEST', '워크스페이스를 확인해 주세요.'));
+          return;
+        }
+        if (identity.expiresAt <= Date.now()) {
+          if (typeof ack === 'function') ack(failure('AUTH_EXPIRED', '로그인을 갱신한 뒤 다시 연결해 주세요.'));
+          socket.disconnect(true);
+          return;
+        }
+        if (!await services.canAccessWorkspace(identity.uid, workspaceId)) {
+          if (typeof ack === 'function') ack(failure('FORBIDDEN', '워크스페이스에 접근할 수 없습니다.'));
+          return;
+        }
+        const before = await authorizedPresenceUsers(workspaceId);
+        if (!socket.connected) return;
+        await socket.join(presenceRoomName(workspaceId));
+        presenceWorkspaces.add(workspaceId);
+        const onlineUserIds = await authorizedPresenceUsers(workspaceId);
+        if (typeof ack === 'function') ack({ ok: true, data: { onlineUserIds } });
+        if (!before.includes(identity.uid)) await deliverPresence(workspaceId, identity.uid, true);
+      });
+    });
+
+    socket.on('presence:leave', (payload, ack) => {
+      run(ack, async () => {
+        const workspaceId = payload?.workspaceId;
+        if (typeof workspaceId !== 'string' || !idPattern.test(workspaceId)) {
+          if (typeof ack === 'function') ack(failure('INVALID_REQUEST', '워크스페이스를 확인해 주세요.'));
+          return;
+        }
+        const joined = presenceWorkspaces.delete(workspaceId);
+        if (!joined) {
+          if (typeof ack === 'function') ack({ ok: true, data: { left: true } });
+          return;
+        }
+        await socket.leave(presenceRoomName(workspaceId));
+        const onlineUserIds = await authorizedPresenceUsers(workspaceId);
+        if (!onlineUserIds.includes(identity.uid)) await deliverPresence(workspaceId, identity.uid, false);
         if (typeof ack === 'function') ack({ ok: true, data: { left: true } });
       });
     });
@@ -222,6 +331,10 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
           if (typeof ack === 'function') ack(failure('FORBIDDEN', '이 룸에 접근할 수 없습니다.'));
           return;
         }
+        if (result.status === 'blocked') {
+          if (typeof ack === 'function') ack(failure('BLOCKED', '차단된 멤버와는 DM을 보낼 수 없습니다.'));
+          return;
+        }
         if (result.status === 'conflict') {
           if (typeof ack === 'function') ack(failure('CONFLICT', '이미 다른 내용으로 사용한 메시지 ID입니다.'));
           return;
@@ -240,12 +353,36 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
       });
     });
 
+    socket.on('room:read', (payload, ack) => {
+      run(ack, async () => {
+        const target = await authorize(payload, ack, true);
+        if (!target) return;
+        if (typeof payload.messageId !== 'string' || !idPattern.test(payload.messageId)) {
+          if (typeof ack === 'function') ack(failure('INVALID_REQUEST', '메시지 ID를 확인해 주세요.'));
+          return;
+        }
+        if (!await services.markRoomRead(identity.uid, target, payload.messageId)) {
+          if (typeof ack === 'function') ack(failure('FORBIDDEN', '이 메시지를 읽음 처리할 수 없습니다.'));
+          return;
+        }
+        if (typeof ack === 'function') ack({ ok: true, data: { accepted: true } });
+        void services.getRoomReads(identity.uid, target).then((markers) => {
+          const marker = markers.find((item) => item.userId === identity.uid);
+          if (marker) return deliverRead(target, marker);
+        }).catch((error: unknown) => console.error('Read state delivery failed', error));
+      });
+    });
+
     socket.on('typing:set', (payload, ack) => {
       run(ack, async () => {
         const target = await authorize(payload, ack, true);
         if (!target) return;
         if (typeof payload.active !== 'boolean') {
           if (typeof ack === 'function') ack(failure('INVALID_REQUEST', '타이핑 상태를 확인해 주세요.'));
+          return;
+        }
+        if (!await services.canMessageRoom(identity.uid, target)) {
+          if (typeof ack === 'function') ack(failure('BLOCKED', '차단된 멤버와는 DM을 보낼 수 없습니다.'));
           return;
         }
         if (!socket.connected || !socket.rooms.has(roomName(target))) return;

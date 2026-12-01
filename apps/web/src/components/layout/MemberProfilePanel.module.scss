@@ -9,6 +9,10 @@
 .content h3 { display:flex; align-items:center; gap:8px; margin:20px 0 4px; color:var(--ink); font-size:21px; letter-spacing:-.03em; }
 .content h3 span { padding:3px 6px; border-radius:5px; background:#f0f1f5; color:#7b8796; font-size:10px; letter-spacing:0; }
 .role { margin:0 0 22px; color:#687586; font-size:12px; }
+.presence { margin:-12px 0 18px; color:#16805c; font-size:12px; }
+.actions { display:flex; gap:8px; }
+.blockButton { flex:0 0 auto; min-height:38px; padding:0 12px; border:1px solid #d9dee8; border-radius:8px; background:#fff; color:#735f68; cursor:pointer; font:inherit; font-size:12px; }
+.blockButton:disabled { opacity:.55; cursor:wait; }
 .messageButton { width:100%; min-height:38px; border:1px solid #d9d1fa; border-radius:8px; background:#f8f6ff; color:var(--accent); cursor:pointer; font:inherit; font-size:12px; font-weight:750; }
 .messageButton:hover { background:#eeeaff; }.messageButton:disabled { cursor:wait; opacity:.65; }
 .details { display:grid; gap:18px; margin-top:24px; padding-top:22px; border-top:1px solid var(--line); }

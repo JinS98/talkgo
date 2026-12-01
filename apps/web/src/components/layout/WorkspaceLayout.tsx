@@ -29,9 +29,12 @@ interface WorkspaceLayoutProps {
   profileMember?: WorkspaceMember | null;
   profilePending?: boolean;
   profileError?: string;
+  onlineIds?: Set<string>;
+  blockedIds?: Set<string>;
   onOpenProfile?: (memberId: string) => void;
   onCloseProfile?: () => void;
   onStartDm?: (member: WorkspaceMember) => void;
+  onToggleBlock?: (member: WorkspaceMember) => void;
   conversationError?: string;
 }
 
@@ -55,7 +58,7 @@ function NavigationIcon({ view }: { view: AppView }) {
   return <span className={styles.navIcon}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[view]}</svg></span>;
 }
 
-export function WorkspaceLayout({ children, workspaceControls, accountControls, notificationControls, workspaceName, workspaceType = 'work', canManageWorkspace = false, liveChat = false, channels, directMessages, members = [], viewerId = '', profileMember, profilePending = false, profileError = '', onOpenProfile, onCloseProfile, onStartDm, conversationError }: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ children, workspaceControls, accountControls, notificationControls, workspaceName, workspaceType = 'work', canManageWorkspace = false, liveChat = false, channels, directMessages, members = [], viewerId = '', profileMember, profilePending = false, profileError = '', onlineIds = new Set(), blockedIds = new Set(), onOpenProfile, onCloseProfile, onStartDm, onToggleBlock, conversationError }: WorkspaceLayoutProps) {
   const mainRef = useRef<HTMLElement>(null);
   const activeView = useWorkspaceNavigationStore((state) => state.activeView);
   const selectedConversation = useWorkspaceNavigationStore((state) => state.selectedConversation);
@@ -152,7 +155,7 @@ export function WorkspaceLayout({ children, workspaceControls, accountControls, 
                 {members.map((member) => <li key={member.uid}>
                   <button className={styles.conversationButton} type="button" onClick={() => onOpenProfile?.(member.uid)}>
                     <span className={styles.avatar} aria-hidden="true">{member.displayName.charAt(0).toUpperCase()}</span>
-                    <span>{member.displayName}{member.uid === viewerId && ' (나)'}</span>
+                    <span>{member.displayName}{member.uid === viewerId && ' (나)'}{onlineIds.has(member.uid) && <span aria-label="온라인" title="온라인"> ●</span>}</span>
                   </button>
                 </li>)}
               </ul>
@@ -174,9 +177,9 @@ export function WorkspaceLayout({ children, workspaceControls, accountControls, 
           {children}
         </main>
       </div>
-      {profileMember && onCloseProfile && onStartDm && <>
+      {profileMember && onCloseProfile && onStartDm && onToggleBlock && <>
         <button className={styles.profileBackdrop} type="button" aria-label="프로필 닫기" onClick={onCloseProfile} />
-        <div className={styles.profileSlot}><MemberProfilePanel member={profileMember} viewerId={viewerId} pending={profilePending} error={profileError} onClose={onCloseProfile} onMessage={onStartDm} /></div>
+        <div className={styles.profileSlot}><MemberProfilePanel member={profileMember} viewerId={viewerId} pending={profilePending} error={profileError} online={onlineIds.has(profileMember.uid)} blocked={blockedIds.has(profileMember.uid)} onClose={onCloseProfile} onMessage={onStartDm} onToggleBlock={onToggleBlock} /></div>
       </>}
     </div>
   );

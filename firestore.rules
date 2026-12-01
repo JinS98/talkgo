@@ -23,6 +23,12 @@ service cloud.firestore {
       return room.workspaceId == workspaceId && isMember(workspaceId) && request.auth.uid in room.participantIds;
     }
 
+    function canReadRoom(workspaceId, kind, roomId) {
+      return kind == 'channel' && isMember(workspaceId)
+        && get(/databases/$(database)/documents/channels/$(roomId)).data.workspaceId == workspaceId
+        || kind == 'dm' && isDmParticipant(workspaceId, roomId);
+    }
+
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow list, delete: if false;
@@ -116,6 +122,20 @@ service cloud.firestore {
       allow get, list: if resource.data.sourceType == 'channel' && isMember(resource.data.workspaceId)
         || resource.data.sourceType == 'dm' && isDmParticipant(resource.data.workspaceId, resource.data.dmRoomId);
       allow write: if false;
+    }
+
+    match /roomReads/{workspaceId}/{kind}/{roomId}/users/{userId} {
+      allow get, list: if canReadRoom(workspaceId, kind, roomId);
+      allow write: if false;
+    }
+
+    match /userBlocks/{blockerId}/blocked/{memberId} {
+      allow get, list: if signedIn() && request.auth.uid == blockerId;
+      allow write: if false;
+    }
+
+    match /messageReports/{reportId} {
+      allow read, write: if false;
     }
 
     match /tasks/{taskId} {

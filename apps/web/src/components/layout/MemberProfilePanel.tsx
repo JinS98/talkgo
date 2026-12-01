@@ -2,13 +2,16 @@ import { useEffect, useRef } from 'react';
 import type { WorkspaceMember } from '../../features/chat/useWorkspaceConversations';
 import styles from './MemberProfilePanel.module.scss';
 
-export function MemberProfilePanel({ member, viewerId, pending, error, onClose, onMessage }: {
+export function MemberProfilePanel({ member, viewerId, pending, error, online, blocked, onClose, onMessage, onToggleBlock }: {
   member: WorkspaceMember;
   viewerId: string;
   pending: boolean;
   error: string;
+  online: boolean;
+  blocked: boolean;
   onClose: () => void;
   onMessage: (member: WorkspaceMember) => void;
+  onToggleBlock: (member: WorkspaceMember) => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -31,7 +34,8 @@ export function MemberProfilePanel({ member, viewerId, pending, error, onClose, 
       <div className={styles.avatar} aria-hidden="true">{member.displayName.charAt(0).toUpperCase()}</div>
       <h3>{member.displayName}{member.uid === viewerId && <span>나</span>}</h3>
       <p className={styles.role}>{member.role === 'owner' ? '워크스페이스 장' : '멤버'}{member.title && ` · ${member.title}`}</p>
-      {member.uid !== viewerId && <button className={styles.messageButton} type="button" disabled={pending} onClick={() => onMessage(member)}>{pending ? '대화 여는 중…' : '메시지 보내기'}</button>}
+      <p className={styles.presence}>{online ? '● 온라인' : '○ 오프라인'}</p>
+      {member.uid !== viewerId && <div className={styles.actions}><button className={styles.messageButton} type="button" disabled={pending || blocked} onClick={() => onMessage(member)}>{blocked ? '차단됨' : pending ? '대화 여는 중…' : '메시지 보내기'}</button><button className={styles.blockButton} type="button" disabled={pending} onClick={() => onToggleBlock(member)}>{blocked ? '차단 해제' : '차단'}</button></div>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       <section className={styles.details} aria-label="멤버 정보">
         {member.bio && <div><strong>소개</strong><p className={styles.bio}>{member.bio}</p></div>}

@@ -5,6 +5,7 @@ import type { Functions } from 'firebase/functions';
 import { WorkspaceLayout } from './components/layout/WorkspaceLayout';
 import { ChatPanel } from './features/chat/ChatPanel';
 import { LiveChatPanel } from './features/chat/LiveChatPanel';
+import { useWorkspacePresence } from './features/chat/useWorkspacePresence';
 import { TaskBoardPanel } from './features/tasks/TaskBoardPanel';
 import { NotificationCenter } from './features/notifications/NotificationCenter';
 import { useWorkspaceTasks } from './features/tasks/useWorkspaceTasks';
@@ -54,6 +55,16 @@ export default function App({ workspaceControls, accountControls, auth, db, func
   const liveChat = Boolean(auth && db && functions && workspaceId && userId);
   const { channels, directMessages, members, memberEmails, memberNames, error: conversationError } = useWorkspaceConversations(db, workspaceId, userId);
   const taskState = useWorkspaceTasks(db, workspaceType === 'work' ? workspaceId : undefined, userId);
+  const onlineIds = useWorkspacePresence(auth, workspaceId, userId);
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!auth || !functions || !workspaceId || !userId) return;
+    let active = true;
+    void callWorkspace<{ memberIds: string[] }>(auth, functions, 'listBlockedMembers', { workspaceId }).then((result) => {
+      if (active) setBlockedIds(new Set(result.memberIds));
+    }).catch(() => { if (active) setBlockedIds(new Set()); });
+    return () => { active = false; };
+  }, [auth, functions, workspaceId, userId]);
   const [profileSelection, setProfileSelection] = useState<{ workspaceId: string; viewerId: string; memberId: string } | null>(null);
   const [profilePending, setProfilePending] = useState(false);
   const [profileError, setProfileError] = useState('');
@@ -66,14 +77,21 @@ export default function App({ workspaceControls, accountControls, auth, db, func
 
   function openProfile(memberId: string) {
     if (!workspaceId || !userId || profilePending) return;
-    profileActionRef.current += 1;
+    const actionId = ++profileActionRef.current;
     setProfileSelection({ workspaceId, viewerId: userId, memberId });
     setProfileError('');
+    setProfilePending(Boolean(db));
+    if (db) void getDocFromServer(doc(db, 'userBlocks', userId, 'blocked', memberId)).then((snapshot) => {
+      if (scopeRef.current !== `${workspaceId}:${userId}` || profileActionRef.current !== actionId) return;
+      setBlockedIds((current) => { const next = new Set(current); if (snapshot.exists()) next.add(memberId); else next.delete(memberId); return next; });
+    }).catch(() => { if (profileActionRef.current === actionId) setProfileError('차단 상태를 불러오지 못했습니다.'); })
+      .finally(() => { if (profileActionRef.current === actionId) setProfilePending(false); });
   }
 
   function closeProfile() {
     profileActionRef.current += 1;
     setProfileSelection(null);
+    setProfilePending(false);
   }
 
   useEffect(() => {
@@ -92,6 +110,7 @@ export default function App({ workspaceControls, accountControls, auth, db, func
 
   async function startDm(member: WorkspaceMember) {
     if (!auth || !functions || !workspaceId || !userId || profilePending) return;
+    if (blockedIds.has(member.uid)) { setProfileError('차단을 해제한 뒤 DM을 시작할 수 있습니다.'); return; }
     const scope = `${workspaceId}:${userId}`;
     const actionId = ++profileActionRef.current;
     setProfilePending(true);
@@ -113,6 +132,17 @@ export default function App({ workspaceControls, accountControls, auth, db, func
     } finally {
       setProfilePending(false);
     }
+  }
+
+  async function toggleBlock(member: WorkspaceMember) {
+    if (!auth || !functions || !workspaceId || !userId || profilePending) return;
+    profileActionRef.current += 1;
+    setProfilePending(true); setProfileError('');
+    try {
+      await callWorkspace(auth, functions, 'blockMember', { workspaceId, memberId: member.uid, blocked: !blockedIds.has(member.uid) });
+      setBlockedIds((current) => { const next = new Set(current); if (current.has(member.uid)) next.delete(member.uid); else next.add(member.uid); return next; });
+    } catch { setProfileError('차단 설정을 저장하지 못했습니다. 다시 시도해 주세요.'); }
+    finally { setProfilePending(false); }
   }
 
   async function openSource(task: TaskRecord<Timestamp>): Promise<void> {
@@ -145,13 +175,13 @@ export default function App({ workspaceControls, accountControls, auth, db, func
   }
 
   return (
-    <WorkspaceLayout workspaceControls={workspaceControls} accountControls={accountControls} notificationControls={workspaceType === 'work' && liveChat && auth && db && functions && workspaceId && userId ? <NotificationCenter key={`${workspaceId}:${userId}`} auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} /> : null} workspaceName={workspaceName} workspaceType={workspaceType} canManageWorkspace={canManageWorkspace} liveChat={liveChat} channels={channels} directMessages={directMessages} members={members} viewerId={userId} profileMember={profileMember} profilePending={profilePending} profileError={profileError} onOpenProfile={openProfile} onCloseProfile={closeProfile} onStartDm={(member) => void startDm(member)} conversationError={conversationError}>
+    <WorkspaceLayout workspaceControls={workspaceControls} accountControls={accountControls} notificationControls={workspaceType === 'work' && liveChat && auth && db && functions && workspaceId && userId ? <NotificationCenter key={`${workspaceId}:${userId}`} auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} /> : null} workspaceName={workspaceName} workspaceType={workspaceType} canManageWorkspace={canManageWorkspace} liveChat={liveChat} channels={channels} directMessages={directMessages} members={members} viewerId={userId} profileMember={profileMember} profilePending={profilePending} profileError={profileError} onlineIds={onlineIds} blockedIds={blockedIds} onOpenProfile={openProfile} onCloseProfile={closeProfile} onStartDm={(member) => void startDm(member)} onToggleBlock={(member) => void toggleBlock(member)} conversationError={conversationError}>
       {showManagement ? workspaceManagement : activeView === 'home' ? workspaceType === 'work'
         ? <WorkHome name={workspaceName ?? 'Talkgo 데모 팀'} viewerId={userId ?? ''} taskState={taskState} onOpenBoard={() => setView('board')} onOpenCalendar={() => setView('calendar')} onOpenChat={() => setView('chat')} onOpenTask={openTask} />
         : <MeetupHome name={workspaceName ?? '모임 공간'} memberCount={members.length} channelCount={channels.length} onOpenProposals={() => setView('proposals')} onOpenChat={() => setView('chat')} />
         : activeView === 'proposals' && workspaceType === 'meetup' ? <MeetupProposalsPanel onOpenChat={() => setView('chat')} />
         : activeView === 'chat' || (activeView === 'workspace' && !canManageWorkspace) ? liveChat && auth && functions && workspaceId && userId
-        ? <LiveChatPanel key={`${userId}:${workspaceId}:${activeConversation.kind}:${activeConversation.id}`} auth={auth} functions={functions} conversation={activeConversation} workspaceId={workspaceId} viewerId={userId} senderName={senderName ?? '나'} memberEmails={memberEmails} memberNames={memberNames} taskState={taskState} canCreateTasks={workspaceType === 'work'} focusedMessageId={focusedMessageId} onOpenTask={openTask} onOpenProfile={openProfile} />
+        ? <LiveChatPanel key={`${userId}:${workspaceId}:${activeConversation.kind}:${activeConversation.id}`} auth={auth} functions={functions} conversation={activeConversation} workspaceId={workspaceId} viewerId={userId} senderName={senderName ?? '나'} memberEmails={memberEmails} memberNames={memberNames} blockedDm={activeConversation.kind === 'dm' && Boolean(directMessages.find((room) => room.id === activeConversation.id)?.participantIds?.some((id) => blockedIds.has(id)))} taskState={taskState} canCreateTasks={workspaceType === 'work'} focusedMessageId={focusedMessageId} onOpenTask={openTask} onOpenProfile={openProfile} />
         : <ChatPanel conversation={selectedConversation} workspaceId={workspaceId} viewerId={userId} senderName={senderName} /> : workspaceType === 'work' && activeView === 'board' && liveChat && auth && db && functions && workspaceId && userId
           ? <TaskBoardPanel key={workspaceId} auth={auth} db={db} functions={functions} viewerId={userId} memberNames={memberNames} taskState={taskState} focusedTaskId={focusedTaskId} onOpenSource={openSource} /> : workspaceType === 'work' && activeView === 'calendar' && liveChat && auth && db && functions && workspaceId && userId
             ? <Suspense fallback={<p className={styles.viewLoading} role="status">캘린더 불러오는 중…</p>}><TaskCalendarPanel key={workspaceId} auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} taskState={taskState} /></Suspense> : currentView && <>

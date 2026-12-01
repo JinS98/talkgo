@@ -156,6 +156,25 @@ try {
   await ownerPage.getByRole('button', { name: '채팅' }).click();
   assert.equal((await db.doc(`channels/general_${workspaceId}`).get()).get('name'), '전체');
   await visibleOnce(ownerPage, 'history channel 64');
+  await ownerPage.getByRole('listitem').filter({ hasText: 'history channel 64' }).getByText('읽음 1명').waitFor();
+  await ownerPage.locator('section[aria-labelledby="members-heading"]').getByRole('button', { name: '테스트 멤버' }).click();
+  await ownerPage.getByText('● 온라인').waitFor();
+  await ownerPage.getByRole('button', { name: '프로필 닫기' }).click();
+  await visibleOnce(memberPage, 'history channel 64');
+  const reportItem = memberPage.getByRole('listitem').filter({ hasText: 'history channel 64' });
+  await reportItem.hover();
+  await reportItem.getByRole('button', { name: '신고' }).click();
+  const reportDialog = memberPage.getByRole('dialog', { name: '메시지 신고' });
+  await reportDialog.getByLabel('신고 사유').selectOption('spam');
+  await reportDialog.getByRole('button', { name: '신고하기' }).click();
+  await reportDialog.waitFor({ state: 'hidden' });
+  await ownerPage.getByRole('button', { name: '워크스페이스 관리' }).click();
+  await ownerPage.getByRole('heading', { name: '메시지 신고' }).waitFor();
+  const ownerReport = ownerPage.getByRole('listitem').filter({ hasText: 'history channel 64' });
+  await ownerReport.getByRole('button', { name: '검토 완료' }).click();
+  await ownerReport.getByText('검토 완료').waitFor();
+  await ownerPage.getByRole('button', { name: '채팅', exact: true }).click();
+  await visibleOnce(ownerPage, 'history channel 64');
   if (process.env.TALKGO_CAPTURE_UI) {
     await ownerPage.screenshot({ path: resolve(root, '.tmp-ui-chat.png') });
     await ownerPage.setViewportSize({ width: 390, height: 844 });

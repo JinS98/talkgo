@@ -10,6 +10,7 @@ import { useWorkspaceNavigationStore } from '../../store/useWorkspaceNavigationS
 import { callWorkspace, createWorkspace, workspaceCreationError, workspaceError } from './workspaceApi';
 import { WorkspacePicker } from './WorkspacePicker';
 import { InviteList } from './InviteList';
+import { MessageReportsPanel } from './MessageReportsPanel';
 import type { Invite, Membership } from './workspaceTypes';
 import { readWorkspaceType, type WorkspaceType } from './workspaceType';
 import styles from './WorkspaceGate.module.scss';
@@ -279,6 +280,7 @@ export function WorkspaceGate({ auth, user, db, functions, profile, onSaveName, 
             {membersError && <p className={styles.error} role="alert">{membersError}</p>}
             {!membersError && (membersWorkspaceId === selected.workspaceId ? <ul className={styles.members}>{members.map((member) => { const name = member.displayName || `팀원-${member.uid.slice(0, 4).toUpperCase()}`; return <li key={member.uid}><span className={styles.memberAvatar} aria-hidden="true">{name.charAt(0).toUpperCase()}</span><span className={styles.memberIdentity}>{name}<small>{member.email} · {member.role === 'owner' ? '워크스페이스 장' : '멤버'}</small></span></li>; })}</ul> : <p className={styles.empty}>멤버를 불러오는 중입니다…</p>)}
           </section>
+          <MessageReportsPanel key={selected.workspaceId} auth={auth} functions={functions} workspaceId={selected.workspaceId} memberNames={Object.fromEntries((membersWorkspaceId === selected.workspaceId ? members : []).map((member) => [member.uid, member.displayName || '멤버']))} />
         </div>
       </div>} />
       {createdWorkspaceId === selected.workspaceId && <div className={styles.createdNotice} role="status">워크스페이스를 만들었습니다. 멤버 초대는 워크스페이스 관리에서 진행하세요.<button type="button" onClick={() => setCreatedWorkspaceId(null)}>닫기</button></div>}

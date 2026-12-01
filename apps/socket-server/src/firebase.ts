@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import type { RoomTarget, SendMessageRequest } from '@talkgo/contracts';
+import type { RoomReadMarker, RoomTarget, SendMessageRequest } from '@talkgo/contracts';
 import type { SaveMessageResult, SocketServices } from './app.js';
 
 const rejectedTokenCodes = new Set([
@@ -55,6 +55,60 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
       return room.exists && room.get('workspaceId') === target.workspaceId
         && Array.isArray(room.get('participantIds')) && room.get('participantIds').includes(uid);
     },
+    async canAccessWorkspace(uid: string, workspaceId: string) {
+      return (await db.doc(`workspaces/${workspaceId}/members/${uid}`).get()).exists;
+    },
+    async getRoomReads(uid: string, target: RoomTarget): Promise<RoomReadMarker[]> {
+      if (!await this.canAccessRoom(uid, target)) return [];
+      const snapshot = await db.collection(`roomReads/${target.workspaceId}/${target.kind}/${target.roomId}/users`).get();
+      return snapshot.docs.flatMap((item) => {
+        const createdAt = item.get('messageCreatedAt');
+        const messageId = item.get('messageId');
+        return createdAt instanceof Timestamp && typeof messageId === 'string'
+          ? [{ userId: item.id, messageId, messageCreatedAt: createdAt.toDate().toISOString() }] : [];
+      });
+    },
+    async canMessageRoom(uid: string, target: RoomTarget) {
+      if (target.kind === 'channel') return true;
+      const room = await db.doc(`dmRooms/${target.roomId}`).get();
+      const others = room.get('participantIds');
+      if (!room.exists || room.get('workspaceId') !== target.workspaceId || !Array.isArray(others) || !others.includes(uid)) return false;
+      if (others.length === 1) return true;
+      if (others.length !== 2) return false;
+      const otherId = others.find((id: string) => id !== uid);
+      const [mine, theirs] = await Promise.all([
+        db.doc(`userBlocks/${uid}/blocked/${otherId}`).get(),
+        db.doc(`userBlocks/${otherId}/blocked/${uid}`).get(),
+      ]);
+      return !mine.exists && !theirs.exists;
+    },
+    async markRoomRead(uid: string, target: RoomTarget, messageId: string) {
+      const memberRef = db.doc(`workspaces/${target.workspaceId}/members/${uid}`);
+      const roomRef = db.doc(`${target.kind === 'channel' ? 'channels' : 'dmRooms'}/${target.roomId}`);
+      const messageRef = db.doc(`messages/${messageId}`);
+      const markerRef = db.doc(`roomReads/${target.workspaceId}/${target.kind}/${target.roomId}/users/${uid}`);
+      return db.runTransaction(async (transaction) => {
+        const [member, room, message, previous] = await Promise.all([
+          transaction.get(memberRef), transaction.get(roomRef), transaction.get(messageRef), transaction.get(markerRef),
+        ]);
+        if (!member.exists || !room.exists || room.get('workspaceId') !== target.workspaceId
+          || (target.kind === 'dm' && (!Array.isArray(room.get('participantIds')) || !room.get('participantIds').includes(uid)))
+          || !message.exists || message.get('workspaceId') !== target.workspaceId || message.get('sourceType') !== target.kind
+          || message.get(target.kind === 'channel' ? 'channelId' : 'dmRoomId') !== target.roomId) return false;
+        const createdAt = message.get('createdAt');
+        if (!(createdAt instanceof Timestamp)) return false;
+        const priorAt = previous.get('messageCreatedAt');
+        const priorId = previous.get('messageId');
+        const priorIsNewer = priorAt instanceof Timestamp && (priorAt.seconds > createdAt.seconds
+          || priorAt.seconds === createdAt.seconds && (priorAt.nanoseconds > createdAt.nanoseconds
+            || priorAt.nanoseconds === createdAt.nanoseconds && typeof priorId === 'string' && priorId >= messageId));
+        if (!priorIsNewer) transaction.set(markerRef, {
+          workspaceId: target.workspaceId, kind: target.kind, roomId: target.roomId,
+          userId: uid, messageId, messageCreatedAt: createdAt, markedAt: Timestamp.now(),
+        });
+        return true;
+      });
+    },
     async saveMessage(uid: string, message: SendMessageRequest): Promise<SaveMessageResult> {
       const messageId = createHash('sha256').update(`${uid.length}:${uid}:${message.clientMessageId}`).digest('hex');
       const messageRef = db.doc(`messages/${messageId}`);
@@ -82,6 +136,18 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
           const createdAt = existing.get('createdAt');
           if (!(createdAt instanceof Timestamp)) throw new Error('저장된 메시지의 생성 시각이 없습니다.');
           return { status: 'duplicate', message: { ...message, messageId, senderId: uid, createdAt: createdAt.toDate().toISOString() } };
+        }
+
+        if (message.kind === 'dm') {
+          const participants = room.get('participantIds') as string[];
+          if (participants.length === 2) {
+            const otherId = participants.find((id) => id !== uid);
+            const [mine, theirs] = await Promise.all([
+              transaction.get(db.doc(`userBlocks/${uid}/blocked/${otherId}`)),
+              transaction.get(db.doc(`userBlocks/${otherId}/blocked/${uid}`)),
+            ]);
+            if (mine.exists || theirs.exists) return { status: 'blocked' };
+          }
         }
 
         const now = Date.now();

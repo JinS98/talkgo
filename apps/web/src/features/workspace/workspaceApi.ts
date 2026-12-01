@@ -17,10 +17,10 @@ export async function createWorkspace(auth: Auth, db: Firestore, name: string, t
   return { workspaceId: workspace.id };
 }
 
-export async function callWorkspace<T>(auth: Auth, functions: Functions, name: string, data: Record<string, string>): Promise<T> {
+export async function callWorkspace<T>(auth: Auth, functions: Functions, name: string, data: Record<string, unknown>): Promise<T> {
   if (!auth.currentUser) throw new Error('로그인이 필요합니다.');
   await getIdToken(auth.currentUser, true);
-  return (await httpsCallable<Record<string, string>, T>(functions, name)(data)).data;
+  return (await httpsCallable<Record<string, unknown>, T>(functions, name)(data)).data;
 }
 
 export function workspaceCreationError(error: unknown): string {

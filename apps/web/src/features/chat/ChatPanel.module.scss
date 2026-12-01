@@ -55,5 +55,11 @@
 .historyControls span,.historyControls button { align-self:center; }
 .historyControls button { padding:7px 11px; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--accent); cursor:pointer; font:inherit; font-weight:700; }
 .historyControls button:disabled { cursor:wait; opacity:.6; }
+.reportBackdrop { position:fixed; z-index:100; inset:0; display:grid; place-items:center; padding:18px; background:#20283966; }
+.reportDialog { width:min(100%,420px); padding:22px; border:1px solid var(--line); border-radius:11px; background:#fff; box-shadow:0 18px 48px #20283930; }
+.reportDialog h2 { margin:0 0 10px; font-size:17px; }.reportDialog > p { color:var(--muted); font-size:12px; line-height:1.5; }
+.reportDialog blockquote { max-height:120px; overflow:auto; margin:14px 0; padding:12px; border-left:3px solid var(--accent); background:#f7f8fb; color:var(--ink); font-size:12px; overflow-wrap:anywhere; }
+.reportDialog label { display:block; margin-bottom:6px; color:#536078; font-size:11px; font-weight:700; }.reportDialog select { width:100%; min-height:38px; padding:7px 10px; border:1px solid #d9dee8; border-radius:7px; background:#fff; color:var(--ink); font:inherit; font-size:12px; }
+.reportActions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }.reportActions button { padding:8px 12px; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--ink); cursor:pointer; font:inherit; font-size:12px; }.reportActions button:last-child { border-color:var(--accent); background:var(--accent); color:#fff; }.reportActions button:disabled { opacity:.6; cursor:wait; }
 @media (hover:none) { .messageToolbar,.own .messageToolbar { position:static; margin-top:6px; opacity:1; box-shadow:none; } }
 @media (max-width:650px) { .messages { padding:14px 12px 20px; } .own .messageBody { max-width:calc(100% - 44px); } .composerWrap { padding:10px 12px 14px; } .composerHint span:last-child { display:none; } }

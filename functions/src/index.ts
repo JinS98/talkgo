@@ -14,6 +14,7 @@ import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
 import { localTaskCandidates, openAiTaskCandidates, suggestTaskFromMessage } from './taskSuggestions.js';
 import { openDirectMessage } from './directMessages.js';
+import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
 
 initializeApp();
 const db = getFirestore();
@@ -31,6 +32,31 @@ export const createTask = onCall({ region, enforceAppCheck }, async (request) =>
 export const createDm = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return openDirectMessage(db, user.uid, request.data);
+});
+
+export const blockMember = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return setMemberBlock(db, user.uid, request.data);
+});
+
+export const listBlockedMembers = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return listMemberBlocks(db, user.uid, request.data);
+});
+
+export const reportMessage = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return createMessageReport(db, user.uid, request.data);
+});
+
+export const listMessageReports = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return listReports(db, user.uid, request.data);
+});
+
+export const resolveMessageReport = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return resolveReport(db, user.uid, request.data);
 });
 
 export const createMeeting = onCall({ region, enforceAppCheck }, async (request) => {

@@ -5,7 +5,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, getIdToken, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { connectFirestoreEmulator, doc, getDoc, getFirestore as getClientFirestore, setDoc } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore as getClientFirestore, setDoc } from 'firebase/firestore';
 import { io as createClient } from 'socket.io-client';
 import { createSocketApp, listenSocketApp, closeSocketApp } from '../dist/app.js';
 import { createFirebaseSocketServices } from '../dist/firebase.js';
@@ -90,6 +90,14 @@ function nextMessage(client) {
   });
 }
 
+function nextRead(client) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { client.off('room:read:changed', onRead); reject(new Error('Read event did not arrive.')); }, 10000);
+    function onRead(marker) { clearTimeout(timer); resolve(marker); }
+    client.once('room:read:changed', onRead);
+  });
+}
+
 async function waitUntil(predicate) {
   const deadline = Date.now() + 5000;
   while (!predicate()) {
@@ -167,6 +175,21 @@ try {
   await ack(memberClient, 'room:join', dm);
   await ack(googleClient, 'room:join', dm, 'FORBIDDEN');
   await ack(outsiderClient, 'room:join', dm, 'FORBIDDEN');
+  await ack(outsiderClient, 'presence:join', { workspaceId: 'socket-team' }, 'FORBIDDEN');
+  const ownerPresence = [];
+  ownerClient.on('presence:changed', (event) => ownerPresence.push(event));
+  const ownerOnline = await ack(ownerClient, 'presence:join', { workspaceId: 'socket-team' });
+  assert.deepEqual(ownerOnline.data.onlineUserIds, [owner.uid]);
+  const memberOnline = await ack(memberClient, 'presence:join', { workspaceId: 'socket-team' });
+  assert.deepEqual(new Set(memberOnline.data.onlineUserIds), new Set([owner.uid, member.uid]));
+  await waitUntil(() => ownerPresence.some((event) => event.userId === member.uid && event.online));
+  const { client: secondMemberClient, connected: secondMemberConnected } = openClient(url, member.token);
+  await secondMemberConnected;
+  await ack(secondMemberClient, 'presence:join', { workspaceId: 'socket-team' });
+  await ack(memberClient, 'presence:leave', { workspaceId: 'socket-team' });
+  assert.equal(ownerPresence.some((event) => event.userId === member.uid && !event.online), false);
+  secondMemberClient.disconnect();
+  await waitUntil(() => ownerPresence.some((event) => event.userId === member.uid && !event.online));
   await ack(ownerClient, 'room:join', { ...channel, roomId: 'foreign' }, 'FORBIDDEN');
   await ack(ownerClient, 'room:join', { workspaceId: 'other-team', kind: 'dm', roomId: 'other-dm' }, 'FORBIDDEN');
   await ack(ownerClient, 'room:join', { ...channel, roomId: 'missing' }, 'FORBIDDEN');
@@ -248,6 +271,17 @@ try {
   }
   assert.equal(outsiderEvents.length, 0);
 
+  const readNotice = nextRead(ownerClient);
+  await ack(memberClient, 'room:read', { ...channel, messageId: firstId });
+  assert.equal((await readNotice).messageId, firstId);
+  const memberReadRef = db.doc(`roomReads/socket-team/channel/general/users/${member.uid}`);
+  assert.equal((await memberReadRef.get()).get('messageId'), firstId);
+  await ack(outsiderClient, 'room:read', { ...channel, messageId: firstId }, 'FORBIDDEN');
+  await ack(memberClient, 'room:read', { ...channel, messageId: 'missing' }, 'FORBIDDEN');
+  assert.equal((await getDocs(collection(owner.clientDb, 'roomReads', 'socket-team', 'channel', 'general', 'users'))).size, 1);
+  await assert.rejects(getDocs(collection(outsider.clientDb, 'roomReads', 'socket-team', 'channel', 'general', 'users')), (error) => error.code === 'permission-denied');
+  await assert.rejects(setDoc(doc(member.clientDb, 'roomReads', 'socket-team', 'channel', 'general', 'users', member.uid), { messageId: 'forged' }), (error) => error.code === 'permission-denied');
+
   const retryAck = await ack(ownerClient, 'message:send', message);
   assert.equal(retryAck.data.messageId, firstId);
   await ack(ownerClient, 'message:send', { ...message, content: '바뀐 내용' }, 'CONFLICT');
@@ -263,6 +297,9 @@ try {
     ack(ownerClient, 'message:send', concurrentMessage),
   ]);
   assert.equal(concurrentAcks[0].data.messageId, concurrentAcks[1].data.messageId);
+  await ack(memberClient, 'room:read', { ...channel, messageId: concurrentAcks[0].data.messageId });
+  await ack(memberClient, 'room:read', { ...channel, messageId: firstId });
+  assert.equal((await memberReadRef.get()).get('messageId'), concurrentAcks[0].data.messageId, 'An older read must not roll back the marker.');
   await Promise.all([secondOwnerEvent, secondMemberEvent, secondGoogleEvent]);
   assert.equal((await db.collection('messages').get()).size, 2);
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -290,6 +327,18 @@ try {
   assert.equal((await dmMemberEvent).messageId, dmAck.data.messageId);
   assert.equal(googleEvents.length, 3);
   assert.equal(outsiderEvents.length, 0);
+
+  await ack(memberClient, 'room:read', { ...dm, messageId: dmAck.data.messageId });
+  assert.equal((await db.doc(`roomReads/socket-team/dm/private/users/${member.uid}`).get()).get('messageId'), dmAck.data.messageId);
+  await ack(googleClient, 'room:read', { ...dm, messageId: dmAck.data.messageId }, 'FORBIDDEN');
+  await db.doc(`userBlocks/${member.uid}/blocked/${owner.uid}`).set({ blockedId: owner.uid });
+  await ack(ownerClient, 'message:send', { ...dm, clientMessageId: 'blocked-owner', content: '차단 중' }, 'BLOCKED');
+  await ack(memberClient, 'message:send', { ...dm, clientMessageId: 'blocked-member', content: '차단 중' }, 'BLOCKED');
+  await ack(ownerClient, 'typing:set', { ...dm, active: true }, 'BLOCKED');
+  await ack(memberClient, 'typing:set', { ...dm, active: true }, 'BLOCKED');
+  await db.doc(`userBlocks/${member.uid}/blocked/${owner.uid}`).delete();
+  await assert.rejects(getDoc(doc(owner.clientDb, 'userBlocks', member.uid, 'blocked', owner.uid)), (error) => error.code === 'permission-denied');
+  await assert.rejects(setDoc(doc(member.clientDb, 'userBlocks', member.uid, 'blocked', owner.uid), { blockedId: owner.uid }), (error) => error.code === 'permission-denied');
 
   await db.doc('dmRooms/private').update({ participantIds: [owner.uid] });
   const dmEventsBeforeRemoval = memberEvents.length;
@@ -350,7 +399,8 @@ try {
   await quotaRef.set({ windowStart: Math.floor(Date.now() / 60000) * 60000, count: 59 });
   const { client: secondOwnerClient, connected: secondOwnerConnected } = openClient(url, owner.token);
   await secondOwnerConnected;
-  await ack(secondOwnerClient, 'room:join', channel);
+  const secondJoin = await ack(secondOwnerClient, 'room:join', channel);
+  assert.equal(secondJoin.data.readMarkers.find((item) => item.userId === member.uid)?.messageId, concurrentAcks[0].data.messageId);
   const cappedResults = await Promise.all([
     ownerClient.timeout(10000).emitWithAck('message:send', { ...message, clientMessageId: 'cap-one' }),
     secondOwnerClient.timeout(10000).emitWithAck('message:send', { ...message, clientMessageId: 'cap-two' }),

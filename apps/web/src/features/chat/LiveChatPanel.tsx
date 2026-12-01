@@ -9,6 +9,7 @@ import { getConversationName, type ConversationSelection } from './demoConversat
 import { liveRoomKey, useLiveChatStore, type LiveChatMessage } from './useLiveChatStore';
 import { useRoomHistory } from './useRoomHistory';
 import { TaskCreateDialog } from '../tasks/TaskCreateDialog';
+import { callWorkspace } from '../workspace/workspaceApi';
 import type { WorkspaceTask, WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
 import styles from './ChatPanel.module.scss';
 
@@ -24,7 +25,7 @@ function pendingMessage(viewerId: string, content: string): LiveChatMessage {
   return { clientMessageId: crypto.randomUUID(), senderId: viewerId, content, createdAt: Date.now(), status: 'sending' };
 }
 
-export function LiveChatPanel({ auth, functions, conversation, workspaceId, viewerId, senderName, memberEmails, memberNames, taskState, canCreateTasks = true, focusedMessageId, onOpenTask, onOpenProfile }: {
+export function LiveChatPanel({ auth, functions, conversation, workspaceId, viewerId, senderName, memberEmails, memberNames, blockedDm = false, taskState, canCreateTasks = true, focusedMessageId, onOpenTask, onOpenProfile }: {
   auth: Auth;
   functions: Functions;
   conversation: ConversationSelection;
@@ -33,6 +34,7 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
   senderName: string;
   memberEmails: Record<string, string>;
   memberNames: Record<string, string>;
+  blockedDm?: boolean;
   taskState: WorkspaceTaskState;
   canCreateTasks?: boolean;
   focusedMessageId: string | null;
@@ -56,6 +58,12 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [taskSource, setTaskSource] = useState<LiveChatMessage | null>(null);
   const [taskNotice, setTaskNotice] = useState('');
+  const [readMarkers, setReadMarkers] = useState<Record<string, { at: number; messageId: string }>>({});
+  const [reportSource, setReportSource] = useState<LiveChatMessage | null>(null);
+  const [reportReason, setReportReason] = useState('spam');
+  const [reportPending, setReportPending] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const readSentRef = useRef<string | null>(null);
   const socketRef = useRef<ChatSocket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const focusedRef = useRef<string | null>(null);
@@ -63,7 +71,7 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
   const refreshHistory = history.refresh;
   const conversationName = getConversationName(conversation);
   const title = `${conversation.kind === 'channel' ? '# ' : ''}${conversationName}`;
-  const isTyping = composerFocused && Boolean(draft.trim());
+  const isTyping = composerFocused && !blockedDm && Boolean(draft.trim());
   const tasksBySource = useMemo(() => {
     const links = new Map<string, WorkspaceTask[]>();
     for (const task of taskState.tasks) {
@@ -73,6 +81,43 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
     }
     return links;
   }, [taskState.tasks]);
+
+  function markVisibleRead() {
+    const scroller = scrollRef.current;
+    if (document.visibilityState !== 'visible' || connection !== 'ready' || !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 100) return;
+    const latest = [...messages].reverse().find((message) => message.messageId && message.status === 'sent');
+    if (!latest?.messageId || readSentRef.current === latest.messageId) return;
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    readSentRef.current = latest.messageId;
+    void socket.timeout(10000).emitWithAck('room:read', { ...target, messageId: latest.messageId }).then((result) => {
+      if (!result.ok) readSentRef.current = null;
+    }).catch(() => { readSentRef.current = null; });
+  }
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(markVisibleRead);
+    document.addEventListener('visibilitychange', markVisibleRead);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('visibilitychange', markVisibleRead); };
+  });
+
+  useEffect(() => {
+    if (!reportSource) return;
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !reportPending) setReportSource(null); };
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  }, [reportSource, reportPending]);
+
+  async function submitReport() {
+    if (!reportSource?.messageId || reportPending) return;
+    setReportPending(true); setReportError('');
+    try {
+      await callWorkspace(auth, functions, 'reportMessage', { workspaceId, messageId: reportSource.messageId, reason: reportReason });
+      setReportSource(null);
+      setTaskNotice('신고가 접수되었습니다. 워크스페이스 장이 검토할 수 있습니다.');
+    } catch { setReportError('신고를 접수하지 못했습니다. 다시 시도해 주세요.'); }
+    finally { setReportPending(false); }
+  }
 
   useEffect(() => {
     if (!focusedMessageId || focusedRef.current === focusedMessageId) return;
@@ -129,6 +174,15 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
         joinTimer = undefined;
         setConnection('ready');
         setError('');
+        setReadMarkers((current) => {
+          const next = { ...current };
+          for (const marker of result.data.readMarkers) {
+            const at = Date.parse(marker.messageCreatedAt);
+            const prior = next[marker.userId];
+            if (!prior || at > prior.at || at === prior.at && marker.messageId > prior.messageId) next[marker.userId] = { at, messageId: marker.messageId };
+          }
+          return next;
+        });
         void refreshHistory();
       } catch {
         if (active) { setConnection('error'); setError('대화방에 연결하지 못했습니다. 다시 시도해 주세요.'); scheduleJoinRetry(); }
@@ -164,6 +218,15 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
     });
     socket.on('message:created', (message) => {
       if (active && message.workspaceId === workspaceId && message.kind === conversation.kind && message.roomId === conversation.id) receive(key, message);
+    });
+    socket.on('room:read:changed', (marker) => {
+      if (!active || marker.workspaceId !== workspaceId || marker.kind !== target.kind || marker.roomId !== target.roomId) return;
+      const at = Date.parse(marker.messageCreatedAt);
+      setReadMarkers((current) => {
+        const prior = current[marker.userId];
+        if (prior && (prior.at > at || prior.at === at && prior.messageId >= marker.messageId)) return current;
+        return { ...current, [marker.userId]: { at, messageId: marker.messageId } };
+      });
     });
     socket.on('typing:changed', (payload) => {
       if (!active || payload.userId === viewerId || payload.workspaceId !== workspaceId
@@ -240,7 +303,7 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
 
   function sendDraft() {
     const content = draft.trim();
-    if (connection !== 'ready' || !content || content.length > 4000) return;
+    if (connection !== 'ready' || blockedDm || !content || content.length > 4000) return;
     const message = pendingMessage(viewerId, content);
     addPending(key, message);
     setDraft(key, '');
@@ -262,7 +325,8 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
     {taskNotice && <div className={styles.taskNotice} role="status">{taskNotice}<button type="button" onClick={() => setTaskNotice('')} aria-label="업무 알림 닫기">×</button></div>}
     {taskState.error && <div className={styles.connectionError} role="alert">연결된 업무를 불러오지 못했습니다.</div>}
     {history.error && <div className={styles.connectionError} role="alert">{history.error}<button type="button" onClick={() => void history.refresh()}>다시 불러오기</button></div>}
-    <div className={styles.messages} ref={scrollRef} onScroll={history.onScroll} aria-label="메시지 목록">
+    {blockedDm && <div className={styles.connectionError} role="status">이 멤버를 차단했습니다. 프로필에서 차단을 해제하면 DM을 보낼 수 있습니다.</div>}
+    <div className={styles.messages} ref={scrollRef} onScroll={() => { history.onScroll(); markVisibleRead(); }} aria-label="메시지 목록">
       <div className={styles.historyControls}>
         {history.loading && <span role="status">이전 대화 불러오는 중…</span>}
         {!history.loading && history.hasMore && <button type="button" disabled={history.loadingOlder} onClick={() => void history.loadOlder()}>{history.loadingOlder ? '불러오는 중…' : '이전 대화 불러오기'}</button>}
@@ -274,14 +338,16 @@ export function LiveChatPanel({ auth, functions, conversation, workspaceId, view
           const own = message.senderId === viewerId;
           const author = own ? senderName : memberNames[message.senderId] ?? '팀원';
           const related = message.messageId ? tasksBySource.get(message.messageId) ?? [] : [];
+          const readers = own && message.messageId ? Object.entries(readMarkers).filter(([userId, marker]) => userId !== viewerId && (marker.at > message.createdAt || marker.at === message.createdAt && marker.messageId >= message.messageId!)).length : 0;
           return <li className={`${styles.message} ${own ? styles.own : ''} ${message.messageId === focusedMessageId ? styles.focusedMessage : ''}`} data-message-id={message.messageId} tabIndex={message.messageId === focusedMessageId ? -1 : undefined} key={message.messageId ?? `${message.senderId}:${message.clientMessageId}`}>
             <button className={styles.avatarButton} type="button" aria-label={`${author} 프로필 보기`} onClick={() => onOpenProfile(message.senderId)}><span className={styles.avatar} aria-hidden="true">{(own ? senderName : author).charAt(0).toUpperCase()}</span></button>
-            <div className={styles.messageBody}><div className={styles.messageMeta}><button className={styles.authorButton} type="button" onClick={() => onOpenProfile(message.senderId)}>{author}</button><time>{new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' }).format(message.createdAt)}</time>{own && <span className={message.status === 'failed' ? styles.failed : ''}>{message.status === 'sending' ? '전송 중…' : message.status === 'failed' ? '전송 실패' : '전송됨'}</span>}</div><p>{message.content}</p>{own && message.status === 'failed' && <button className={styles.retry} type="button" disabled={connection !== 'ready'} onClick={() => retry(message)}>다시 시도</button>}{canCreateTasks && message.messageId && <span className={styles.messageToolbar}><button className={styles.taskAction} type="button" onClick={() => { setTaskNotice(''); setTaskSource(message); }}>＋ 업무 요청</button>{related.map((task) => <button className={styles.linkedTask} type="button" key={task.id} title={task.title} onClick={() => onOpenTask(task.id)}>업무 보기 · {task.title}</button>)}</span>}</div>
+            <div className={styles.messageBody}><div className={styles.messageMeta}><button className={styles.authorButton} type="button" onClick={() => onOpenProfile(message.senderId)}>{author}</button><time>{new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' }).format(message.createdAt)}</time>{own && <span className={message.status === 'failed' ? styles.failed : ''}>{message.status === 'sending' ? '전송 중…' : message.status === 'failed' ? '전송 실패' : readers ? conversation.kind === 'dm' ? '읽음' : `읽음 ${readers}명` : '전송됨'}</span>}</div><p>{message.content}</p>{own && message.status === 'failed' && <button className={styles.retry} type="button" disabled={connection !== 'ready'} onClick={() => retry(message)}>다시 시도</button>}{message.messageId && <span className={styles.messageToolbar}>{canCreateTasks && <button className={styles.taskAction} type="button" onClick={() => { setTaskNotice(''); setTaskSource(message); }}>＋ 업무 요청</button>}{!own && <button className={styles.linkedTask} type="button" onClick={() => { setReportSource(message); setReportError(''); }}>신고</button>}{related.map((task) => <button className={styles.linkedTask} type="button" key={task.id} title={task.title} onClick={() => onOpenTask(task.id)}>업무 보기 · {task.title}</button>)}</span>}</div>
           </li>;
         })}
       </ol>
     </div>
-    <ChatComposer conversationName={conversationName} draft={draft} maxLength={4000} canSend={connection === 'ready'} hint={connection === 'ready' ? '메시지는 팀원에게 실시간으로 전달됩니다.' : '연결되면 메시지를 보낼 수 있습니다.'} onDraftChange={(value) => setDraft(key, value)} onSend={sendDraft} onFocus={() => setComposerFocused(true)} onBlur={() => setComposerFocused(false)} indicator={<div className={styles.typingIndicator} role="status" aria-live="polite">{typingUsers.length > 0 && <><span className={styles.typingDots} aria-hidden="true">•••</span>{typingUsers.map((userId) => memberNames[userId] ?? '팀원').join(', ')}님이 입력 중…</>}</div>} />
+    <ChatComposer conversationName={conversationName} draft={draft} maxLength={4000} canSend={connection === 'ready' && !blockedDm} hint={blockedDm ? '차단을 해제하면 DM을 보낼 수 있습니다.' : connection === 'ready' ? '메시지는 팀원에게 실시간으로 전달됩니다.' : '연결되면 메시지를 보낼 수 있습니다.'} onDraftChange={(value) => setDraft(key, value)} onSend={sendDraft} onFocus={() => setComposerFocused(true)} onBlur={() => setComposerFocused(false)} indicator={<div className={styles.typingIndicator} role="status" aria-live="polite">{typingUsers.length > 0 && <><span className={styles.typingDots} aria-hidden="true">•••</span>{typingUsers.map((userId) => memberNames[userId] ?? '팀원').join(', ')}님이 입력 중…</>}</div>} />
+    {reportSource && <div className={styles.reportBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportSource(null); }}><section className={styles.reportDialog} role="dialog" aria-modal="true" aria-labelledby="report-title"><h2 id="report-title">메시지 신고</h2><p>선택한 메시지 내용과 신고 사유가 워크스페이스 장에게 전달됩니다.</p><blockquote>{reportSource.content}</blockquote><label htmlFor="report-reason">신고 사유</label><select id="report-reason" autoFocus value={reportReason} onChange={(event) => setReportReason(event.target.value)}><option value="spam">스팸</option><option value="abuse">괴롭힘 또는 부적절한 내용</option><option value="other">기타</option></select>{reportError && <p role="alert" className={styles.failed}>{reportError}</p>}<div className={styles.reportActions}><button type="button" disabled={reportPending} onClick={() => setReportSource(null)}>취소</button><button type="button" disabled={reportPending} onClick={() => void submitReport()}>{reportPending ? '접수 중…' : '신고하기'}</button></div></section></div>}
     {canCreateTasks && taskSource?.messageId && <TaskCreateDialog auth={auth} functions={functions} workspaceId={workspaceId} sourceMessageId={taskSource.messageId} sourceContent={taskSource.content} sourceKind={conversation.kind} viewerId={viewerId} memberEmails={memberEmails} memberNames={memberNames} onClose={() => setTaskSource(null)} onCreated={(selfAssigned) => { setTaskSource(null); setTaskNotice(selfAssigned ? '본인 담당 업무가 수락 상태로 저장되었습니다.' : '업무 요청이 저장되었습니다.'); }} />}
   </section>;
 }
