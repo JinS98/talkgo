@@ -4,7 +4,34 @@ import type { CreatedMessage, RoomTarget } from '@talkgo/contracts';
 export const MESSAGE_PAGE_SIZE = 30;
 export type MessageCursor = QueryDocumentSnapshot<DocumentData>;
 
-export async function fetchMessagePage(db: Firestore, target: RoomTarget, after?: MessageCursor) {
+export interface MessagePage {
+  messages: CreatedMessage[];
+  cursor: MessageCursor | undefined;
+  hasMore: boolean;
+}
+
+export async function collectMessagePages(
+  fetchPage: (after?: MessageCursor) => Promise<MessagePage>,
+  anchorMessageId: string | null | undefined,
+  focusedMessageId?: string | null,
+) {
+  const messages: CreatedMessage[] = [];
+  const stopAt = focusedMessageId ?? anchorMessageId;
+  const scanOlder = anchorMessageId !== undefined || Boolean(focusedMessageId);
+  let after: MessageCursor | undefined;
+  let page: MessagePage;
+  let newestMessageId: string | null = null;
+  do {
+    page = await fetchPage(after);
+    if (newestMessageId === null) newestMessageId = page.messages[0]?.messageId ?? null;
+    messages.push(...page.messages);
+    after = page.cursor;
+    if (!scanOlder || (stopAt && page.messages.some((item) => item.messageId === stopAt))) break;
+  } while (page.hasMore && after);
+  return { messages, cursor: after, hasMore: page.hasMore, newestMessageId };
+}
+
+export async function fetchMessagePage(db: Firestore, target: RoomTarget, after?: MessageCursor): Promise<MessagePage> {
   const roomField = target.kind === 'channel' ? 'channelId' : 'dmRoomId';
   const conditions = [
     where('workspaceId', '==', target.workspaceId),

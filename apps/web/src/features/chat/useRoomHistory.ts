@@ -2,8 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import type { RoomTarget } from '@talkgo/contracts';
-import { fetchMessagePage, type MessageCursor } from './messageHistory';
+import { collectMessagePages, fetchMessagePage, type MessageCursor } from './messageHistory';
 import { useLiveChatStore, type LiveChatMessage } from './useLiveChatStore';
+
+function readableHistoryError(cause: unknown): string {
+  const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+  if (code === 'permission-denied') return '이 대화를 볼 권한이 없습니다. 워크스페이스 멤버십을 확인해 주세요.';
+  if (code === 'unavailable') return '대화 기록 서버에 연결할 수 없습니다. 연결 후 다시 시도해 주세요.';
+  return '이전 대화를 불러오지 못했습니다. 다시 시도해 주세요.';
+}
 
 export function useRoomHistory(
   auth: Auth,
@@ -18,12 +25,26 @@ export function useRoomHistory(
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const cursorRef = useRef<MessageCursor | undefined>(undefined);
+  const cursorRoomRef = useRef('');
   const refreshPromiseRef = useRef<Promise<void> | null>(null);
   const refreshAgainRef = useRef(false);
   const generationRef = useRef(0);
   const atBottomRef = useRef(!focusedMessageId);
   const anchorRef = useRef<{ height: number; top: number } | null>(null);
   const mergeHistory = useLiveChatStore((state) => state.mergeHistory);
+  const reconcileHistory = useLiveChatStore((state) => state.reconcileHistory);
+
+  useLayoutEffect(() => {
+    if (cursorRoomRef.current === roomKey) return;
+    cursorRoomRef.current = roomKey;
+    generationRef.current += 1;
+    cursorRef.current = undefined;
+    anchorRef.current = null;
+    atBottomRef.current = !focusedMessageId;
+    setHasMore(false);
+    setLoadingOlder(false);
+    setError('');
+  }, [focusedMessageId, roomKey]);
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -52,21 +73,20 @@ export function useRoomHistory(
       setLoading(true);
       setError('');
       try {
-        const current = useLiveChatStore.getState().messagesByRoom[roomKey] ?? [];
-        const knownNewest = focusedMessageId ? undefined : [...current].reverse().find((item) => item.messageId)?.messageId;
-        let after: MessageCursor | undefined;
-        let page;
-        do {
-          page = await fetchMessagePage(getFirestore(auth.app), target, after);
-          if (generation !== generationRef.current) return;
-          mergeHistory(roomKey, page.messages);
-          after = page.cursor;
-          cursorRef.current = after;
+        const anchors = useLiveChatStore.getState().historyAnchorsByRoom;
+        const knownAnchor = Object.hasOwn(anchors, roomKey) ? anchors[roomKey] : undefined;
+        const page = await collectMessagePages((after) => {
+          if (generation !== generationRef.current) throw new Error('대화방이 변경되었습니다.');
+          return fetchMessagePage(getFirestore(auth.app), target, after);
+        }, knownAnchor, focusedMessageId);
+        if (generation !== generationRef.current) return;
+        reconcileHistory(roomKey, page.messages, page.newestMessageId);
+        if (!cursorRef.current) {
+          cursorRef.current = page.cursor;
           setHasMore(page.hasMore);
-          if (!knownNewest || page.messages.some((item) => item.messageId === knownNewest)) break;
-        } while (page.hasMore && after);
-      } catch {
-        if (generation === generationRef.current) setError('이전 대화를 불러오지 못했습니다. 다시 시도해 주세요.');
+        }
+      } catch (cause) {
+        if (generation === generationRef.current) setError(readableHistoryError(cause));
       } finally {
         if (generation === generationRef.current) setLoading(false);
       }
@@ -81,7 +101,7 @@ export function useRoomHistory(
       }
     });
     return task;
-  }, [auth.app, focusedMessageId, mergeHistory, roomKey, target]);
+  }, [auth.app, focusedMessageId, reconcileHistory, roomKey, target]);
 
   const loadOlder = useCallback(async () => {
     const cursor = cursorRef.current;
@@ -97,9 +117,11 @@ export function useRoomHistory(
       mergeHistory(roomKey, page.messages);
       cursorRef.current = page.cursor;
       setHasMore(page.hasMore);
-    } catch {
-      anchorRef.current = null;
-      if (generation === generationRef.current) setError('이전 대화를 불러오지 못했습니다. 다시 시도해 주세요.');
+    } catch (cause) {
+      if (generation === generationRef.current) {
+        anchorRef.current = null;
+        setError(readableHistoryError(cause));
+      }
     } finally {
       if (generation === generationRef.current) setLoadingOlder(false);
     }

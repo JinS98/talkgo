@@ -33,6 +33,7 @@
     "test:socket": "npm run build:socket && firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run verify:socket -w @talkgo/socket-server\"",
     "benchmark:chat-transport": "npm run build:socket && firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run compare:transports -w @talkgo/socket-server\"",
     "test:live-chat": "npm run build:functions && npm run build:socket && npm run prepare:emulator && firebase emulators:exec --only auth,firestore,functions --project demo-taskgo \"npm run verify:live-chat -w @talkgo/web\"",
+    "test:history-recovery": "npm run verify:history-recovery -w @talkgo/web",
     "test:member-profile": "npm run build:functions && npm run build:socket && npm run prepare:emulator && firebase emulators:exec --only auth,firestore,functions --project demo-taskgo \"npm run verify:member-profile -w @talkgo/web\"",
     "test:task-links": "firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run verify:task-links -w @talkgo/web\"",
     "emulators": "npm run build:functions && npm run prepare:emulator && firebase emulators:start --only auth,firestore,functions --project demo-taskgo",

@@ -14,6 +14,7 @@ export interface LiveChatMessage {
 
 interface LiveChatState {
   messagesByRoom: Record<string, LiveChatMessage[]>;
+  historyAnchorsByRoom: Record<string, string | null>;
   draftsByRoom: Record<string, string>;
   setDraft: (key: string, value: string) => void;
   addPending: (key: string, message: LiveChatMessage) => void;
@@ -22,6 +23,7 @@ interface LiveChatState {
   retry: (key: string, clientMessageId: string) => void;
   receive: (key: string, message: CreatedMessage) => void;
   mergeHistory: (key: string, messages: CreatedMessage[]) => void;
+  reconcileHistory: (key: string, messages: CreatedMessage[], newestMessageId: string | null) => void;
   resetChat: () => void;
 }
 
@@ -31,6 +33,12 @@ export function liveRoomKey(viewerId: string, target: RoomTarget): string {
 
 function mergeMessages(current: LiveChatMessage[], incoming: CreatedMessage[]): LiveChatMessage[] {
   const merged = [...current];
+  const byMessageId = new Map<string, number>();
+  const byClientId = new Map<string, number>();
+  for (const [index, item] of merged.entries()) {
+    if (item.messageId) byMessageId.set(item.messageId, index);
+    byClientId.set(JSON.stringify([item.senderId, item.clientMessageId]), index);
+  }
   for (const message of incoming) {
     const next: LiveChatMessage = {
       clientMessageId: message.clientMessageId,
@@ -40,10 +48,17 @@ function mergeMessages(current: LiveChatMessage[], incoming: CreatedMessage[]): 
       createdAt: Date.parse(message.createdAt),
       status: 'sent',
     };
-    const index = merged.findIndex((item) => item.messageId === message.messageId
-      || (item.senderId === message.senderId && item.clientMessageId === message.clientMessageId));
-    if (index < 0) merged.push(next);
-    else merged[index] = next;
+    const clientKey = JSON.stringify([message.senderId, message.clientMessageId]);
+    const index = byMessageId.get(message.messageId) ?? byClientId.get(clientKey);
+    if (index === undefined) {
+      byMessageId.set(message.messageId, merged.length);
+      byClientId.set(clientKey, merged.length);
+      merged.push(next);
+    } else {
+      byMessageId.set(message.messageId, index);
+      byClientId.set(clientKey, index);
+      merged[index] = next;
+    }
   }
   return merged.sort((a, b) => a.createdAt - b.createdAt
     || (a.messageId ?? a.clientMessageId).localeCompare(b.messageId ?? b.clientMessageId));
@@ -51,6 +66,7 @@ function mergeMessages(current: LiveChatMessage[], incoming: CreatedMessage[]): 
 
 export const useLiveChatStore = create<LiveChatState>()((set) => ({
   messagesByRoom: {},
+  historyAnchorsByRoom: {},
   draftsByRoom: {},
   setDraft: (key, value) => set((state) => ({ draftsByRoom: { ...state.draftsByRoom, [key]: value } })),
   addPending: (key, message) => set((state) => ({ messagesByRoom: { ...state.messagesByRoom, [key]: [...(state.messagesByRoom[key] ?? []), message] } })),
@@ -69,5 +85,9 @@ export const useLiveChatStore = create<LiveChatState>()((set) => ({
   mergeHistory: (key, messages) => set((state) => ({
     messagesByRoom: { ...state.messagesByRoom, [key]: mergeMessages(state.messagesByRoom[key] ?? [], messages) },
   })),
-  resetChat: () => set({ messagesByRoom: {}, draftsByRoom: {} }),
+  reconcileHistory: (key, messages, newestMessageId) => set((state) => ({
+    messagesByRoom: { ...state.messagesByRoom, [key]: mergeMessages(state.messagesByRoom[key] ?? [], messages) },
+    historyAnchorsByRoom: { ...state.historyAnchorsByRoom, [key]: newestMessageId },
+  })),
+  resetChat: () => set({ messagesByRoom: {}, historyAnchorsByRoom: {}, draftsByRoom: {} }),
 }));

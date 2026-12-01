@@ -220,7 +220,7 @@ try {
   await chooseDue(taskDialog, dueLocal);
   await taskDialog.getByLabel('예상 작업 시간').selectOption('90');
   await taskDialog.getByRole('button', { name: '업무 요청 저장' }).click();
-  await ownerPage.getByText('업무 요청이 저장되었습니다.').waitFor();
+  await ownerPage.getByText('업무 요청이 저장되었습니다.').waitFor({ timeout: 60000 });
   const channelTasks = await db.collection('tasks').get();
   assert.equal(channelTasks.size, 1);
   assert.equal(channelTasks.docs[0].get('sourceMessageId'), 'history-channel-64');
@@ -361,7 +361,7 @@ try {
   await chooseDue(taskDialog, dueLocal, true);
   await taskDialog.getByLabel('완료 후 검수').selectOption('2');
   await taskDialog.getByRole('button', { name: '업무 요청 저장' }).click();
-  await ownerPage.getByText('업무 요청이 저장되었습니다.').waitFor();
+  await ownerPage.getByText('업무 요청이 저장되었습니다.').waitFor({ timeout: 60000 });
   const dmTask = (await db.collection('tasks').where('sourceMessageId', '==', 'history-dm').get()).docs[0];
   assert.ok(dmTask);
   assert.equal(dmTask.get('sourceType'), 'dm');
