@@ -24,6 +24,7 @@ import { localTaskCandidates, openAiTaskCandidates, suggestTaskFromMessage } fro
 import { openDirectMessage } from './directMessages.js';
 import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
 import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
+import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
 
 initializeApp();
 const db = getFirestore();
@@ -33,6 +34,8 @@ const smtpUrl = defineSecret('INVITE_SMTP_URL');
 const taskAiKey = defineSecret('OPENAI_API_KEY');
 const kakaoRestApiKey = defineSecret('KAKAO_REST_API_KEY');
 const inviteLifetimeMs = 7 * 24 * 60 * 60 * 1000;
+
+export { validateUploadedAttachment, purgeQuarantinedAttachments };
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
