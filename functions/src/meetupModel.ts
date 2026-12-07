@@ -1,5 +1,5 @@
 import { type Firestore, type Transaction, Timestamp } from 'firebase-admin/firestore';
-import type { CreateMeetupProposalRequest, MeetupProposalRecord } from '@talkgo/contracts/meetup';
+import type { CreateMeetupProposalRequest, MeetupProposalRecord, MeetupVoteChoice, MeetupVoteRecord } from '@talkgo/contracts/meetup';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireMeetupWorkspace } from './workspaceType.js';
 
@@ -124,7 +124,7 @@ export async function createMeetupProposal(db: Firestore, creatorId: string, val
   return { proposalId: proposalRef.id };
 }
 
-export async function listMeetupProposals(db: Firestore, requesterId: string, value: unknown): Promise<{ proposals: (MeetupProposalRecord<Timestamp> & { id: string })[] }> {
+export async function listMeetupProposals(db: Firestore, requesterId: string, value: unknown): Promise<{ proposals: (MeetupProposalRecord<Timestamp> & { id: string; myVote: MeetupVoteChoice | null })[] }> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1
     || typeof (value as Record<string, unknown>).workspaceId !== 'string' || !idPattern.test((value as Record<string, unknown>).workspaceId as string)) {
     throw new HttpsError('invalid-argument', '모임 공간을 확인해 주세요.');
@@ -135,5 +135,94 @@ export async function listMeetupProposals(db: Firestore, requesterId: string, va
   if (!(await db.doc(`workspaces/${workspaceId}/members/${requesterId}`).get()).exists) throw new HttpsError('permission-denied', '모임 공간 멤버만 제안을 조회할 수 있습니다.');
   const result = await db.collection('meetupProposals').where('workspaceId', '==', workspaceId)
     .where('eligibleMemberIds', 'array-contains', requesterId).orderBy('updatedAt', 'desc').limit(50).get();
-  return { proposals: result.docs.map((item) => ({ ...item.data() as MeetupProposalRecord<Timestamp>, id: item.id })) };
+  const proposals = await Promise.all(result.docs.map(async (item) => {
+    const proposal = item.data() as MeetupProposalRecord<Timestamp>;
+    const vote = await item.ref.collection('votes').doc(`${proposal.version}_${requesterId}`).get();
+    const choice = vote.get('choice');
+    return {
+      ...proposal,
+      id: item.id,
+      myVote: choice === 'YES' || choice === 'CHANGE_REQUEST' || choice === 'DECLINE' ? choice : null,
+    };
+  }));
+  return { proposals };
+}
+
+export async function respondMeetupProposal(db: Firestore, requesterId: string, value: unknown): Promise<{
+  proposalId: string; status: 'OPEN' | 'CONFIRMED' | 'EXPIRED'; confirmed: boolean; scheduleRequired: boolean;
+  voteCounts: { yes: number; changeRequest: number; decline: number };
+}> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpsError('invalid-argument', '투표 정보를 확인해 주세요.');
+  const input = value as Record<string, unknown>;
+  const allowed = ['workspaceId', 'proposalId', 'proposalVersion', 'choice', 'reason'];
+  if (Object.keys(input).some((key) => !allowed.includes(key))
+    || typeof input.workspaceId !== 'string' || !idPattern.test(input.workspaceId)
+    || typeof input.proposalId !== 'string' || !idPattern.test(input.proposalId)
+    || !Number.isSafeInteger(input.proposalVersion) || (input.proposalVersion as number) < 1
+    || !['YES', 'CHANGE_REQUEST', 'DECLINE'].includes(String(input.choice))) {
+    throw new HttpsError('invalid-argument', '투표 정보를 확인해 주세요.');
+  }
+  const choice = input.choice as MeetupVoteChoice;
+  const reason = input.reason === undefined ? undefined : optionalText(input.reason, '변경 요청 사유', 500) ?? undefined;
+  const proposalRef = db.doc(`meetupProposals/${input.proposalId}`);
+  const workspaceRef = db.doc(`workspaces/${input.workspaceId}`);
+  const memberRef = db.doc(`workspaces/${input.workspaceId}/members/${requesterId}`);
+  const now = Timestamp.now();
+
+  return db.runTransaction(async (transaction) => {
+    const [workspace, member, snapshot] = await Promise.all([
+      transaction.get(workspaceRef), transaction.get(memberRef), transaction.get(proposalRef),
+    ]);
+    requireMeetupWorkspace(workspace);
+    if (!member.exists) throw new HttpsError('permission-denied', '모임 공간 멤버만 투표할 수 있습니다.');
+    if (!snapshot.exists || snapshot.get('workspaceId') !== input.workspaceId) throw new HttpsError('not-found', '모임 제안을 찾을 수 없습니다.');
+    const proposal = snapshot.data() as MeetupProposalRecord<Timestamp>;
+    if (!proposal.eligibleMemberIds.includes(requesterId)) throw new HttpsError('permission-denied', '이 제안의 참석 대상만 투표할 수 있습니다.');
+    if (proposal.version !== input.proposalVersion) throw new HttpsError('failed-precondition', '제안 내용이 변경되었습니다. 새로고침한 뒤 다시 확인해 주세요.');
+    if (proposal.status === 'CONFIRMED') throw new HttpsError('failed-precondition', '이미 확정된 모임입니다.');
+    if (proposal.status !== 'OPEN') throw new HttpsError('failed-precondition', '현재 응답할 수 없는 제안입니다.');
+
+    const voteRef = proposalRef.collection('votes').doc(`${proposal.version}_${requesterId}`);
+    const voteSnapshot = await transaction.get(voteRef);
+    const eventRef = db.doc(`meetupEvents/p_${input.proposalId}`);
+    const eventSnapshot = await transaction.get(eventRef);
+    if (proposal.responseDeadlineAt.toMillis() <= now.toMillis()) {
+      transaction.update(proposalRef, { status: 'EXPIRED', updatedAt: now });
+      return { proposalId: String(input.proposalId), status: 'EXPIRED', confirmed: false, scheduleRequired: false, voteCounts: proposal.voteCounts };
+    }
+
+    const counts = { ...proposal.voteCounts };
+    const oldChoice = voteSnapshot.get('choice');
+    if (oldChoice === 'YES' || oldChoice === 'CHANGE_REQUEST' || oldChoice === 'DECLINE') counts[oldChoice === 'YES' ? 'yes' : oldChoice === 'CHANGE_REQUEST' ? 'changeRequest' : 'decline'] = Math.max(0, counts[oldChoice === 'YES' ? 'yes' : oldChoice === 'CHANGE_REQUEST' ? 'changeRequest' : 'decline'] - 1);
+    counts[choice === 'YES' ? 'yes' : choice === 'CHANGE_REQUEST' ? 'changeRequest' : 'decline'] += 1;
+    const updatedVote: MeetupVoteRecord<Timestamp> = { proposalVersion: proposal.version, voterId: requesterId, choice, respondedAt: now, ...(reason ? { reason } : {}) };
+    const unanimous = counts.yes === proposal.eligibleMemberIds.length;
+    const hasSchedule = proposal.startsAt instanceof Timestamp && proposal.endsAt instanceof Timestamp;
+    const confirmed = unanimous && hasSchedule;
+    const scheduleRequired = unanimous && !hasSchedule;
+
+    transaction.set(voteRef, updatedVote);
+    transaction.update(proposalRef, {
+      voteCounts: counts,
+      status: confirmed ? 'CONFIRMED' : 'OPEN',
+      updatedAt: now,
+    });
+    if (confirmed && !eventSnapshot.exists) {
+      transaction.create(eventRef, {
+        workspaceId: input.workspaceId,
+        proposalId: input.proposalId,
+        proposalVersion: proposal.version,
+        participantIds: proposal.eligibleMemberIds,
+        title: proposal.title,
+        startsAt: proposal.startsAt,
+        endsAt: proposal.endsAt,
+        timeZone: proposal.timeZone,
+        location: proposal.location,
+        status: 'CONFIRMED',
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return { proposalId: String(input.proposalId), status: confirmed ? 'CONFIRMED' : 'OPEN', confirmed, scheduleRequired, voteCounts: counts };
+  });
 }

@@ -1,6 +1,6 @@
 # Talkgo 데이터 스키마·무손실 이전 설계
 
-38일차 설계 기준 (2026-11-26). [37일차 권한 정책](daily/day-37.md)과 [Talkgo 기획서](https://app.notion.com/p/Talkgo-422c883fa202817881fadbd1c2eea1db)를 따른다. 49일차에 로컬 코드로 모임 제안 생성·참석자 전용 목록 조회와 해당 색인을 구현했다. Firestore Rules의 직접 접근은 기본 거부이며, 새 컬렉션과 색인은 운영 환경에 배포하지 않았다. 투표와 확정 이벤트 생성은 후속 일차 범위다.
+38일차 설계 기준 (2026-11-26). [37일차 권한 정책](daily/day-37.md)과 [Talkgo 기획서](https://app.notion.com/p/Talkgo-422c883fa202817881fadbd1c2eea1db)를 따른다. 49~51일차에 제안 생성·참석자 전용 목록, 현재 버전 투표와 전원 찬성 이벤트 생성 경로를 로컬 코드로 구현했다. Firestore Rules의 직접 접근은 기본 거부이며, 새 컬렉션과 색인은 운영 환경에 배포하지 않았다.
 
 41일차에 유형별 생성·전환, 호환 읽기, 업무용 서버 검증, 생성 Rules를 로컬에서 구현·검증했다. 운영 배포와 백필은 별개이며 결과는 [41일차 기록](daily/day-41.md)에 있다.
 
@@ -70,6 +70,6 @@ Firestore Rules는 쿼리 필터가 아니다. 참석 대상 전용 목록은 `a
 
 ## 38일차 검증 범위
 
-현 코드에는 새 유형·제안·투표·시리즈 경로가 없으므로 이 문서의 새 경로 보안을 **검증 완료로 표시하지 않는다**. 현재 서버의 업무 생성/상태 전이/회의 생성, Firestore 멤버십·DM·업무·회의 읽기, 기존 화면 탐색 회귀 검증은 [38일차 기록](daily/day-38.md)에 남긴다. 색인 순서·Rules 문법·동시 투표·실제 백필 검증은 해당 구현 일차의 출시 게이트다.
+새 유형·제안·투표 경로는 구현했지만 이 문서의 새 경로 보안을 **검증 완료로 표시하지 않는다**. 실제 Firebase 에뮬레이터에서 권한 격리·동시 마지막 투표·이벤트 멱등성 및 배포 색인을 검증하는 것은 출시 게이트다. 시리즈와 운영 배포·백필은 후속 일차 범위다. 기존 서버와 화면의 회귀 검증은 [38일차 기록](daily/day-38.md)에 남긴다.
 
 Firestore의 [쿼리와 Rules 관계](https://firebase.google.com/docs/firestore/security/rules-query), [복합 범위 쿼리와 색인](https://firebase.google.com/docs/firestore/query-data/multiple-range-fields), [관리형 내보내기·가져오기](https://docs.cloud.google.com/firestore/native/docs/manage-data/export-import), [일관된 백업](https://docs.cloud.google.com/firestore/native/docs/backups)을 기준으로 실행 전 쿼리·비용·복원 절차를 다시 확인한다.

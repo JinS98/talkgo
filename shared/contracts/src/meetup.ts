@@ -15,6 +15,14 @@ export interface CreateMeetupProposalRequest {
   sourceMessageId?: string | null;
 }
 
+export interface RespondMeetupProposalRequest {
+  workspaceId: string;
+  proposalId: string;
+  proposalVersion: number;
+  choice: MeetupVoteChoice;
+  reason?: string;
+}
+
 export interface MeetupVoteCounts {
   yes: number;
   changeRequest: number;
@@ -46,6 +54,11 @@ export interface MeetupVoteRecord<TimestampValue> {
   choice: MeetupVoteChoice;
   respondedAt: TimestampValue;
   reason?: string;
+}
+
+export interface MeetupProposalWithVote<TimestampValue> extends MeetupProposalRecord<TimestampValue> {
+  id: string;
+  myVote: MeetupVoteChoice | null;
 }
 
 export interface MeetupEventRecord<TimestampValue> {
