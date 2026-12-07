@@ -77,12 +77,14 @@ export function NotificationCenter({ auth, db, functions, workspaceId, viewerId 
   async function savePushPreference(kind: 'task' | 'meetup', enabled: boolean) {
     const nextTask = kind === 'task' ? enabled : taskPush;
     const nextMeetup = kind === 'meetup' ? enabled : meetupPush;
-    kind === 'task' ? setTaskPush(enabled) : setMeetupPush(enabled);
+    if (kind === 'task') setTaskPush(enabled);
+    else setMeetupPush(enabled);
     try {
       await httpsCallable(functions, 'saveNotificationPreferences')({ workspaceId, taskPushEnabled: nextTask, meetupPushEnabled: nextMeetup });
       setPushStatus('알림 설정을 저장했습니다.');
     } catch {
-      kind === 'task' ? setTaskPush(!enabled) : setMeetupPush(!enabled);
+      if (kind === 'task') setTaskPush(!enabled);
+      else setMeetupPush(!enabled);
       setPushStatus('알림 설정을 저장하지 못했습니다. 다시 시도해 주세요.');
     }
   }
@@ -98,7 +100,7 @@ export function NotificationCenter({ auth, db, functions, workspaceId, viewerId 
       const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       if (permission !== 'granted') throw new Error('브라우저 알림 권한을 허용해 주세요.');
       const config = encodeURIComponent(JSON.stringify(getFirebaseClientConfig()));
-      const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?config=${config}`);
+      const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?config=${config}`, { scope: '/firebase-messaging/' });
       const token = await getToken(getMessaging(auth.app), { vapidKey, serviceWorkerRegistration: registration });
       if (!token) throw new Error('브라우저 푸시 토큰을 발급받지 못했습니다.');
       await httpsCallable(functions, 'registerPushSubscription')({ workspaceId, token });

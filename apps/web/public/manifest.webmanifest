@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Talkgo — 대화가 일정이 되다",
+  "short_name": "Talkgo",
+  "description": "대화에서 업무와 모임 일정까지 이어지는 협업 공간",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6f9",
+  "theme_color": "#5849c8",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

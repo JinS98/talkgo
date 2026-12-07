@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:ui": "node scripts/verify-sidebar.mjs",
+    "verify:responsive-pwa": "node scripts/verify-responsive-pwa.mjs",
     "verify:chat": "node scripts/verify-chat.mjs",
     "verify:firebase": "node scripts/verify-firebase.mjs",
     "verify:storage-rules": "node scripts/verify-storage-rules.mjs",

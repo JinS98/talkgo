@@ -10,6 +10,10 @@ if (!rootElement) {
   throw new Error('Talkgo 앱의 루트 요소를 찾을 수 없습니다.');
 }
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/service-worker.js').catch(() => undefined);
+}
+
 createRoot(rootElement).render(
   <React.StrictMode>
     <BrowserRouter>

@@ -31,4 +31,4 @@
 .success h1 { font-size:21px; }
 .success p { margin:8px 0 0; color:#697386; font-size:12px; line-height:1.55; }
 .privacy { margin:18px 0 0; padding-top:13px; border-top:1px solid #eceef2; color:#858d9b; font-size:10px; line-height:1.55; }
-@media (max-width:500px) { .page { padding:14px; } .card { padding:21px 17px; } }
+@media (max-width:500px) { .page { min-height:100svh; align-items:start; padding:12px; } .card { width:100%; padding:20px 16px; border-radius:11px; } .card h1 { font-size:21px; } .choices label { min-height:56px; padding:13px 11px; } .identity input,.submit { min-height:44px; font-size:16px; } }
