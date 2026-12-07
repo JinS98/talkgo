@@ -3,6 +3,7 @@ import { type Firestore, Timestamp } from 'firebase-admin/firestore';
 import type { ExternalMeetupVoteDetails, MeetupExternalVoteLink, MeetupProposalRecord, MeetupVoteChoice } from '@talkgo/contracts/meetup';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireMeetupWorkspace } from './workspaceType.js';
+import { assertRuntimeFeature } from './runtimeControls.js';
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{40,60}$/;
@@ -35,6 +36,7 @@ async function requireCreator(db: Firestore, requesterId: string, workspaceId: s
 }
 
 export async function createMeetupVoteLink(db: Firestore, requesterId: string, value: unknown): Promise<{ linkId: string; token: string; expiresAt: string }> {
+  await assertRuntimeFeature(db, 'externalVotes');
   const input = object(value);
   if (Object.keys(input).length !== 2 || typeof input.workspaceId !== 'string' || !idPattern.test(input.workspaceId)
     || typeof input.proposalId !== 'string' || !idPattern.test(input.proposalId)) throw new HttpsError('invalid-argument', '워크스페이스와 모임 제안을 확인해 주세요.');
@@ -102,6 +104,7 @@ export async function revokeMeetupVoteLink(db: Firestore, requesterId: string, v
 }
 
 export async function getExternalMeetupVote(db: Firestore, value: unknown): Promise<ExternalMeetupVoteDetails> {
+  await assertRuntimeFeature(db, 'externalVotes');
   const input = object(value);
   if (Object.keys(input).length !== 1 || !('token' in input)) throw new HttpsError('invalid-argument', '투표 링크를 확인해 주세요.');
   const token = tokenValue(input.token);
@@ -126,6 +129,7 @@ export async function getExternalMeetupVote(db: Firestore, value: unknown): Prom
 }
 
 export async function submitExternalMeetupVote(db: Firestore, value: unknown): Promise<{ submitted: boolean }> {
+  await assertRuntimeFeature(db, 'externalVotes');
   const input = object(value);
   if (Object.keys(input).length !== 4 || !('token' in input) || !['YES', 'CHANGE_REQUEST', 'DECLINE'].includes(String(input.choice))
     || typeof input.respondentName !== 'string' || input.respondentName.trim().length < 1 || input.respondentName.trim().length > 80

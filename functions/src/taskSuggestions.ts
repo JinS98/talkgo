@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { type Firestore, Timestamp } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireWorkWorkspace } from './workspaceType.js';
+import { assertRuntimeFeature } from './runtimeControls.js';
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const dailyLimit = 10;
@@ -39,6 +40,7 @@ function validatedCandidates(value: unknown): TaskCandidate[] {
 }
 
 export async function suggestTaskFromMessage(db: Firestore, requesterId: string, value: unknown, generate: CandidateGenerator, demo = false, model = 'default'): Promise<TaskSuggestionResult> {
+  if (!demo) await assertRuntimeFeature(db, 'aiSuggestions');
   const { workspaceId, sourceMessageId } = requestFields(value);
   const member = await db.doc(`workspaces/${workspaceId}/members/${requesterId}`).get();
   if (!member.exists) throw new HttpsError('permission-denied', '워크스페이스 멤버만 제안을 요청할 수 있습니다.');

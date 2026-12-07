@@ -25,6 +25,7 @@ import { openDirectMessage } from './directMessages.js';
 import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
 import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
 import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
+import { readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
 
 initializeApp();
 const db = getFirestore();
@@ -197,6 +198,18 @@ export const registerPushSubscription = onCall({ region, enforceAppCheck }, asyn
 export const removePushSubscription = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return removePushToken(db, user.uid, request.data);
+});
+
+export const getRuntimeControlsCallable = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  if (user.customClaims?.talkgoOpsAdmin !== true) throw new HttpsError('permission-denied', '운영 권한이 필요합니다.');
+  return readRuntimeControls(db);
+});
+
+export const setRuntimeControlCallable = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  if (user.customClaims?.talkgoOpsAdmin !== true) throw new HttpsError('permission-denied', '운영 권한이 필요합니다.');
+  return setRuntimeControl(db, user.uid, request.data);
 });
 
 export const deliverNotificationPush = onDocumentCreated({ document: 'notifications/{notificationId}', region, retry: true }, async (event) => {

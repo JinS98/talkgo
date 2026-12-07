@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { onObjectFinalized } from 'firebase-functions/v2/storage';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
+import { assertRuntimeFeature } from './runtimeControls.js';
 
 const pathPattern = /^workspaces\/([A-Za-z0-9_-]{1,128})\/uploads\/([A-Za-z0-9_-]{1,128})\/([A-Za-z0-9_-]{1,128})$/;
 const maximumBytes = 10 * 1024 * 1024;
@@ -11,7 +12,6 @@ const allowed = new Set(['application/pdf', 'image/png', 'image/jpeg', 'text/pla
 const userDailyBytes = 50 * 1024 * 1024;
 const workspaceDailyBytes = 500 * 1024 * 1024;
 const globalDailyBytes = 10 * 1024 * 1024 * 1024;
-const db = getFirestore();
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 function dayKey(date: Date) {
@@ -19,6 +19,7 @@ function dayKey(date: Date) {
 }
 
 async function reserveAttachment(name: string, workspaceId: string, userId: string, bytes: number): Promise<boolean> {
+  const db = getFirestore();
   const day = dayKey(new Date());
   const ledgerRef = db.doc(`attachmentUsageLedger/${hash(name)}`);
   const userRef = db.doc(`usageCounters/${day}_upload_user_${hash(userId)}`);
@@ -43,10 +44,12 @@ async function reserveAttachment(name: string, workspaceId: string, userId: stri
 }
 
 async function markAttachmentReady(name: string) {
+  const db = getFirestore();
   await db.doc(`attachmentUsageLedger/${hash(name)}`).update({ status: 'READY', validatedAt: Timestamp.now() });
 }
 
 async function releaseAttachment(name: string) {
+  const db = getFirestore();
   const ledgerRef = db.doc(`attachmentUsageLedger/${hash(name)}`);
   await db.runTransaction(async (transaction) => {
     const ledger = await transaction.get(ledgerRef);
@@ -82,7 +85,13 @@ export const validateUploadedAttachment = onObjectFinalized({ region: 'asia-nort
   const object = event.data;
   const match = object.name?.match(pathPattern);
   if (!object.name || !match || !object.bucket) return;
+  const db = getFirestore();
   const file = getStorage().bucket(object.bucket).file(object.name);
+  try { await assertRuntimeFeature(db, 'uploads'); } catch {
+    await file.delete({ ignoreNotFound: true });
+    logger.warn('Rejected attachment while uploads are disabled', { name: object.name });
+    return;
+  }
   const size = Number(object.size);
   const contentType = object.contentType || '';
   if (!Number.isSafeInteger(size) || size < 1 || size > maximumBytes || !allowed.has(contentType)) {

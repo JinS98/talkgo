@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { getMessaging } from 'firebase-admin/messaging';
 import { type Firestore, FieldValue } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { assertRuntimeFeature } from './runtimeControls.js';
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -41,6 +42,7 @@ export async function removePushToken(db: Firestore, userId: string, value: unkn
 }
 
 export async function sendPushForNotice(db: Firestore, notificationId: string, data: Record<string, unknown>) {
+  try { await assertRuntimeFeature(db, 'pushNotifications'); } catch { return 'skipped'; }
   const recipientId = data.recipientId;
   const type = data.type;
   if (typeof recipientId !== 'string' || typeof type !== 'string') return 'skipped';

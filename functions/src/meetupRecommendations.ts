@@ -3,6 +3,7 @@ import { type Firestore, Timestamp } from 'firebase-admin/firestore';
 import type { MeetupOriginPreferences, MeetupPlaceRecommendationResult, MeetupPlaceSuggestion, MeetupProposalRecord, MeetupTransportMode } from '@talkgo/contracts/meetup';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireMeetupWorkspace } from './workspaceType.js';
+import { assertRuntimeFeature } from './runtimeControls.js';
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const providerBase = 'https://dapi.kakao.com';
@@ -120,6 +121,7 @@ function blank(reason: MeetupPlaceRecommendationResult['reason'], missingOriginC
 }
 
 export async function recommendMeetupLocations(db: Firestore, requesterId: string, value: unknown, apiKey: string): Promise<MeetupPlaceRecommendationResult> {
+  await assertRuntimeFeature(db, 'meetupRecommendations');
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2) throw new HttpsError('invalid-argument', '모임 장소 추천 요청을 확인해 주세요.');
   const input = value as Record<string, unknown>;
   if (typeof input.workspaceId !== 'string' || !idPattern.test(input.workspaceId) || typeof input.proposalId !== 'string' || !idPattern.test(input.proposalId)
