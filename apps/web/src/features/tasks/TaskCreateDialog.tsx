@@ -3,6 +3,7 @@ import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
 import type { CreateTaskRequest, TaskSourceType } from '@talkgo/contracts/task';
 import { createTask, suggestTask, taskCreationError, taskSuggestionError, type TaskSuggestionResult } from './createTaskApi';
+import { titleFromMessage } from './taskTitle';
 import styles from './TaskCreateDialog.module.scss';
 
 const estimateOptions = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
@@ -68,6 +69,7 @@ export function TaskCreateDialog({ auth, functions, workspaceId, sourceMessageId
   const memberOption = (uid: string) => `${assigneeName(uid)}${uid === viewerId ? ' (나)' : ''}${assignees.some((other) => other !== uid && assigneeName(other) === assigneeName(uid)) ? ` · ${uid.slice(0, 4).toUpperCase()}` : ''}`;
   const selfAssigned = assigneeId === viewerId;
   const reviewRequired = reviewDays !== '';
+  const localTitle = titleFromMessage(sourceContent);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -192,9 +194,10 @@ export function TaskCreateDialog({ auth, functions, workspaceId, sourceMessageId
     </div>
     <div className={styles.suggestionPanel}>
       <div className={styles.suggestionIntro}>
-        <div><strong>제목 초안</strong><p>대화 내용을 참고해 제목을 제안합니다. 필요하면 직접 수정하세요.</p><p>AI가 설정된 경우 같은 대화의 메시지 최대 8개가 OpenAI API로 전송됩니다.</p></div>
-        <button type="button" disabled={suggestionPending || pending} onClick={() => void requestSuggestions()}>{suggestionPending ? '만드는 중…' : '초안 제안받기'}</button>
+        <div><strong>제목 초안</strong><p>선택한 메시지 한 건으로 만든 제목입니다. 선택한 뒤 수정할 수 있습니다.</p><p>AI 제목 제안받기를 누르면 이 메시지 본문만 OpenAI API로 전송됩니다.</p></div>
+        <button type="button" disabled={suggestionPending || pending} onClick={() => void requestSuggestions()}>{suggestionPending ? '만드는 중…' : 'AI 제목 제안받기'}</button>
       </div>
+      <div className={styles.suggestionList}><button type="button" className={styles.candidate} disabled={pending} onClick={() => { setTitle(localTitle); titleRef.current?.focus(); }}><span>{localTitle}</span><small>메시지에서 만든 제목 · AI 사용 없음</small></button></div>
       {suggestionError && <p className={styles.error} role="alert">{suggestionError}</p>}
       {suggestions && <div className={styles.suggestionList}>
         {suggestions.demo && <p className={styles.demoNotice}>로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.</p>}

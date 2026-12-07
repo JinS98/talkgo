@@ -94,7 +94,7 @@ export const suggestTask = onCall({ region, enforceAppCheck, secrets: [taskAiKey
   }
   if (!apiKey || apiKey === 'local-disabled') throw new HttpsError('failed-precondition', 'AI API 키가 설정되지 않았습니다. 수동으로 업무를 작성해 주세요.');
   const model = process.env.OPENAI_TASK_MODEL || 'gpt-4.1-mini';
-  return suggestTaskFromMessage(db, user.uid, request.data, (context) => openAiTaskCandidates(context, apiKey, model));
+  return suggestTaskFromMessage(db, user.uid, request.data, (context) => openAiTaskCandidates(context, apiKey, model), false, model);
 });
 
 function field(data: unknown, key: string): string {

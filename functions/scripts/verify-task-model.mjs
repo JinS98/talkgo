@@ -164,17 +164,30 @@ try {
   let capturedContext;
   await suggestTaskFromMessage(adminDb, member.user.uid, dmSource, async (context) => {
     capturedContext = context;
-    return [{ title: '검증 후보', reason: '문맥 범위 확인' }];
+    return [{ title: '검증 후보', reason: '선택 메시지 확인' }];
   });
-  assert.equal(capturedContext.messages.length, 8);
-  assert.deepEqual(capturedContext.messages.map((item) => item.content), [
-    ...Array.from({ length: 7 }, (_, index) => `Earlier private context ${index + 3}`),
-    'Private original text',
-  ]);
-  assert.equal(capturedContext.selectedIndex, 7);
+  assert.deepEqual(capturedContext, { content: 'Private original text' }, 'Only the selected message may reach the generator');
+  let generatorCalls = 0;
+  const aiGenerator = async (context) => {
+    generatorCalls++;
+    assert.deepEqual(context, { content: 'Private original text' });
+    return [{ title: '비공개 후속 업무', reason: '선택 메시지' }];
+  };
+  const firstAi = await suggestTaskFromMessage(adminDb, member.user.uid, dmSource, aiGenerator, false, 'test-model');
+  const cachedAi = await suggestTaskFromMessage(adminDb, member.user.uid, dmSource, aiGenerator, false, 'test-model');
+  assert.deepEqual(cachedAi, firstAi);
+  assert.equal(generatorCalls, 1, 'Repeated AI requests should reuse the cached result');
+  assert.equal((await adminDb.doc(`aiUsage/${member.user.uid}_${new Date().toISOString().slice(0, 10)}`).get()).get('count'), 2, 'Only non-demo, uncached calls consume quota');
+  await adminDb.doc(`aiUsage/${member.user.uid}_${new Date().toISOString().slice(0, 10)}`).update({ count: 10 });
+  assert.deepEqual(await suggestTaskFromMessage(adminDb, member.user.uid, dmSource, aiGenerator, false, 'test-model'), firstAi, 'Cached results remain available after quota exhaustion');
+  await assert.rejects(suggestTaskFromMessage(adminDb, member.user.uid, dmSource, aiGenerator, false, 'another-model'), (error) => error.code === 'resource-exhausted');
+  await adminDb.doc(`aiUsage/${member.user.uid}_${new Date().toISOString().slice(0, 10)}`).update({ count: 2 });
+  await rejected(owner.suggest(dmSource), 'permission-denied');
+  await assert.rejects(suggestTaskFromMessage(adminDb, member.user.uid, dmSource, async () => { throw Error('provider down'); }, false, 'broken-model'), (error) => error.code === 'unavailable');
+  assert.equal((await adminDb.collection('tasks').get()).size, 3, 'AI failure must not create a task');
 
   let sentRequest;
-  const sampleContext = { messages: [{ sender: '요청자', content: '보고서 작성 부탁해요' }], selectedIndex: 0 };
+  const sampleContext = { content: '보고서 작성 부탁해요' };
   const sampleCandidates = [{ title: '보고서 작성', reason: '명시된 요청' }, { title: '보고서 검토', reason: '완료 후 확인' }];
   const candidates = await openAiTaskCandidates(sampleContext, 'test-key', 'gpt-4.1-mini', async (url, init) => {
     sentRequest = { url, init };
@@ -187,7 +200,7 @@ try {
   assert.equal(sentBody.store, false);
   assert.equal(sentBody.model, 'gpt-4.1-mini');
   assert.equal(sentBody.max_output_tokens, 500);
-  assert.deepEqual(JSON.parse(sentBody.input), sampleContext);
+  assert.equal(sentBody.input, sampleContext.content);
   assert.equal(sentBody.text.format.type, 'json_schema');
   assert.equal(sentBody.text.format.strict, true);
   await assert.rejects(openAiTaskCandidates(sampleContext, 'test-key', 'gpt-4.1-mini', async () => new Response(JSON.stringify({ status: 'incomplete' }), { status: 200 })));

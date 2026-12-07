@@ -217,9 +217,12 @@ try {
   await taskDialog.getByLabel('요청자').selectOption(owner.uid);
   assert.equal(await taskDialog.getByLabel('완료 후 검수').inputValue(), '');
   assert.equal(await taskDialog.getByText('로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.').count(), 0);
-  await taskDialog.getByRole('button', { name: '초안 제안받기' }).click();
+  await taskDialog.getByRole('button', { name: /history channel 64.*AI 사용 없음/ }).click();
+  assert.equal(await taskDialog.getByLabel('업무 제목').inputValue(), 'history channel 64');
+  await taskDialog.getByLabel('업무 제목').fill('');
+  await taskDialog.getByRole('button', { name: 'AI 제목 제안받기' }).click();
   await taskDialog.getByText('로컬 문장 기반 초안입니다. AI 생성 결과는 아닙니다.').waitFor({ timeout: 60000 });
-  await taskDialog.getByRole('button', { name: /history channel 64/ }).click();
+  await taskDialog.getByRole('button', { name: /history channel 64.*선택한 메시지에서 가져온 초안/ }).click();
   assert.equal(await taskDialog.getByLabel('업무 제목').inputValue(), 'history channel 64');
   assert.equal((await db.collection('tasks').get()).size, 0, 'Choosing a suggestion must not create a task.');
   if (process.env.TALKGO_CAPTURE_TASK_DIALOG) {
@@ -371,9 +374,8 @@ try {
   await ownerPage.getByRole('listitem').filter({ hasText: 'earlier direct message' }).getByRole('button', { name: '업무 요청' }).click();
   taskDialog = ownerPage.getByRole('dialog', { name: '업무 요청 만들기' });
   assert.equal(await taskDialog.getByLabel('업무 제목').inputValue(), '', 'DM text must not become a public task title.');
-  await taskDialog.getByText('earlier direct message').waitFor();
-  await taskDialog.getByRole('button', { name: '초안 제안받기' }).click();
-  await taskDialog.getByRole('button', { name: /earlier direct message/ }).click();
+  await taskDialog.getByText('earlier direct message', { exact: true }).first().waitFor();
+  await taskDialog.getByRole('button', { name: /earlier direct message.*AI 사용 없음/ }).click();
   assert.equal(await taskDialog.getByLabel('업무 제목').inputValue(), 'earlier direct message');
   await taskDialog.getByLabel('업무 제목').fill('비공개 대화 후속 업무');
   await taskDialog.getByLabel('담당자').selectOption({ label: member.displayName });
