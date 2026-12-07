@@ -11,6 +11,7 @@ import { createTaskRecord } from './taskModel.js';
 import { createMeetingRecord } from './meetingModel.js';
 import { cancelMeetupProposal as cancelMeetupProposalRecord, closeExpiredMeetupProposals, createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords, respondMeetupProposal as respondMeetupProposalRecord, updateMeetupProposal as updateMeetupProposalRecord } from './meetupModel.js';
 import { generateMeetupSeriesOccurrences } from './meetupRecurrence.js';
+import { listMeetupEvents as listMeetupEventRecords, respondMeetupEvent as respondToMeetupEvent } from './meetupEvents.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -89,6 +90,16 @@ export const updateMeetupProposal = onCall({ region, enforceAppCheck }, async (r
 export const cancelMeetupProposal = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return cancelMeetupProposalRecord(db, user.uid, request.data);
+});
+
+export const listMeetupEvents = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return listMeetupEventRecords(db, user.uid, request.data);
+});
+
+export const respondMeetupEvent = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return respondToMeetupEvent(db, user.uid, request.data);
 });
 
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {

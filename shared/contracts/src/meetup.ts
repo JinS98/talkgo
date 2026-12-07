@@ -1,6 +1,7 @@
 export type MeetupProposalStatus = 'OPEN' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
 export type MeetupVoteChoice = 'YES' | 'CHANGE_REQUEST' | 'DECLINE';
 export type MeetupEventStatus = 'CONFIRMED' | 'CANCELLED';
+export type MeetupOccurrenceAttendance = 'ATTENDING' | 'NOT_ATTENDING';
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
 export interface MeetupRecurrenceRequest {
@@ -125,6 +126,11 @@ export interface MeetupEventRecord<TimestampValue> {
   cancelledById?: string;
   seriesId?: string;
   occurrenceNumber?: number;
+}
+
+export interface MeetupEventWithAttendance<TimestampValue> extends MeetupEventRecord<TimestampValue> {
+  id: string;
+  myAttendance: MeetupOccurrenceAttendance | null;
 }
 
 export interface MeetupSeriesRecord<TimestampValue> {

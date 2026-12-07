@@ -32,6 +32,8 @@
 .proposalHeading button:disabled { cursor:wait; opacity:.6; }
 .proposalNotice { margin:0 0 13px; padding:11px 13px; border:1px solid #d8e9dd; border-radius:8px; background:#f4faf5; color:#347448; font-size:12px; }
 .proposalList { display:grid; gap:12px; }
+.occurrenceSection { margin-top:28px; }
+.myVote span { color:var(--muted); font-weight:500; }
 .proposalCard { padding:18px 20px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
 .proposalCardHeading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .proposalCardHeading h3 { margin:8px 0 0; font-size:16px; }

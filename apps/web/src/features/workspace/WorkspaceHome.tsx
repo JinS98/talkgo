@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
 import type { Timestamp } from 'firebase/firestore';
-import type { MeetupProposalWithVote, MeetupRecurrenceRule, MeetupVoteChoice } from '@talkgo/contracts/meetup';
+import type { MeetupEventWithAttendance, MeetupOccurrenceAttendance, MeetupProposalWithVote, MeetupRecurrenceRule, MeetupVoteChoice } from '@talkgo/contracts/meetup';
 import type { TaskStatus } from '@talkgo/contracts/task';
 import type { WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
 import { MeetupProposalEditDialog } from '../meetup/MeetupProposalEditDialog';
@@ -65,17 +65,23 @@ export function MeetupHome({ name, memberCount, channelCount, onOpenProposals, o
 
 export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, members, onOpenChat }: { auth: Auth; functions: Functions; workspaceId: string; viewerId: string; members: import('../chat/useWorkspaceConversations').WorkspaceMember[]; onOpenChat: () => void }) {
   const [proposals, setProposals] = useState<MeetupProposalWithVote<Timestamp>[]>([]);
+  const [events, setEvents] = useState<MeetupEventWithAttendance<Timestamp>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pendingId, setPendingId] = useState('');
+  const [attendancePendingId, setAttendancePendingId] = useState('');
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<MeetupProposalWithVote<Timestamp> | null>(null);
   const load = useCallback(async () => {
     setError(''); setLoading(true);
     try {
-      const result = await callWorkspace<{ proposals: MeetupProposalWithVote<Timestamp>[] }>(auth, functions, 'listMeetupProposals', { workspaceId });
-      setProposals(result.proposals);
+      const [proposalResult, eventResult] = await Promise.all([
+        callWorkspace<{ proposals: MeetupProposalWithVote<Timestamp>[] }>(auth, functions, 'listMeetupProposals', { workspaceId }),
+        callWorkspace<{ events: MeetupEventWithAttendance<Timestamp>[] }>(auth, functions, 'listMeetupEvents', { workspaceId }),
+      ]);
+      setProposals(proposalResult.proposals);
+      setEvents(eventResult.events);
     } catch { setError('모임 제안을 불러오지 못했습니다. 연결과 멤버 권한을 확인해 주세요.'); }
     finally { setLoading(false); }
   }, [auth, functions, workspaceId]);
@@ -112,6 +118,19 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
     } finally { setPendingId(''); }
   }
 
+  async function respondToOccurrence(event: MeetupEventWithAttendance<Timestamp>, attendance: MeetupOccurrenceAttendance) {
+    if (attendancePendingId) return;
+    setAttendancePendingId(event.id); setError(''); setNotice('');
+    try {
+      await callWorkspace(auth, functions, 'respondMeetupEvent', { workspaceId, eventId: event.id, attendance });
+      setNotice(attendance === 'ATTENDING' ? '이 회차 참석으로 저장했습니다.' : '이 회차 불참으로 저장했습니다.');
+      await load();
+    } catch (cause) {
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+      setError(code === 'functions/permission-denied' ? '이 회차의 참석 대상만 응답할 수 있습니다.' : '회차 응답을 저장하지 못했습니다. 다시 시도해 주세요.');
+    } finally { setAttendancePendingId(''); }
+  }
+
   const timeText = (value: Timestamp | null, zone: string) => value
     ? new Intl.DateTimeFormat('ko-KR', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(value.toDate()) : '미정';
 
@@ -138,6 +157,17 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
           {expired ? <p className={styles.myVote}>응답 기한이 지났습니다. 새 일정을 원하면 제안자에게 다시 제안해 달라고 요청하세요.</p> : !locked && <><label className={styles.reasonField}>일정 변경 의견 <input value={reasons[proposal.id] ?? ''} onChange={(event) => setReasons((current) => ({ ...current, [proposal.id]: event.target.value }))} maxLength={500} placeholder="선택 입력" /></label><div className={styles.voteActions}><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'YES')}>{pendingId === proposal.id ? '저장 중…' : '참석 가능'}</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'CHANGE_REQUEST')}>일정 변경 요청</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'DECLINE')}>불참</button></div></>}
         </article>;
       })}</div>}
+    <section className={styles.occurrenceSection} aria-labelledby="occurrences-title">
+      <div className={styles.proposalHeading}><h2 id="occurrences-title">확정된 회차</h2><span className={styles.pending}>회차마다 따로 응답</span></div>
+      {loading ? <p className={styles.empty} role="status">확정 일정을 불러오는 중입니다…</p> : events.filter((event) => event.status === 'CONFIRMED' && event.startsAt.toMillis() >= Date.now()).slice(0, 50).length === 0
+        ? <section className={styles.panel}><p className={styles.empty}>앞으로 예정된 확정 회차가 없습니다.</p></section>
+        : <div className={styles.proposalList}>{events.filter((event) => event.status === 'CONFIRMED' && event.startsAt.toMillis() >= Date.now()).slice(0, 50).map((event) => <article className={styles.proposalCard} key={event.id}>
+          <div className={styles.proposalCardHeading}><div><span className={`${styles.proposalStatus} ${styles.confirmed}`}>{event.seriesId ? `반복 ${event.occurrenceNumber ?? ''}회차` : '확정'}</span><h3>{event.title}</h3></div><small>{timeText(event.startsAt, event.timeZone)}</small></div>
+          <p className={styles.proposalSchedule}>{timeText(event.startsAt, event.timeZone)} – {timeText(event.endsAt, event.timeZone)} · {event.location ?? '장소 미정'}</p>
+          <p className={styles.myVote}>이 회차 응답: {event.myAttendance === 'ATTENDING' ? '참석' : event.myAttendance === 'NOT_ATTENDING' ? '불참' : '미응답'} <span>· 시리즈 투표와 별도로 저장됩니다.</span></p>
+          <div className={styles.voteActions}><button type="button" disabled={Boolean(attendancePendingId)} onClick={() => void respondToOccurrence(event, 'ATTENDING')}>{attendancePendingId === event.id ? '저장 중…' : '이 회차 참석'}</button><button type="button" disabled={Boolean(attendancePendingId)} onClick={() => void respondToOccurrence(event, 'NOT_ATTENDING')}>이 회차 불참</button></div>
+        </article>)}</div>}
+    </section>
     {editing && <MeetupProposalEditDialog auth={auth} functions={functions} workspaceId={workspaceId} viewerId={viewerId} members={members} proposal={editing} onClose={() => setEditing(null)} onUpdated={(message) => { setEditing(null); setNotice(message); void load(); }} />}
   </section>;
 }
