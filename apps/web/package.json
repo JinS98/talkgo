@@ -12,6 +12,7 @@
     "test:ui": "node scripts/verify-sidebar.mjs",
     "verify:chat": "node scripts/verify-chat.mjs",
     "verify:firebase": "node scripts/verify-firebase.mjs",
+    "verify:storage-rules": "node scripts/verify-storage-rules.mjs",
     "verify:auth": "node scripts/verify-auth.mjs",
     "verify:workspace": "node scripts/verify-workspace.mjs",
     "verify:live-chat": "node scripts/verify-live-chat.mjs",

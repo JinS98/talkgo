@@ -39,6 +39,8 @@
     "test:task-links": "firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run verify:task-links -w @talkgo/web\"",
     "emulators": "npm run build:functions && npm run prepare:emulator && firebase emulators:start --only auth,firestore,functions --project demo-taskgo",
     "test:firebase": "firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run verify:firebase -w @talkgo/web\"",
+    "test:storage-rules": "firebase emulators:exec --only firestore,storage --project demo-taskgo \"npm run verify:storage-rules -w @talkgo/web\"",
+    "test:external-votes": "npm run build:functions && firebase emulators:exec --only firestore --project demo-taskgo \"node functions/scripts/verify-external-votes.mjs\"",
     "test:auth": "npm run build:functions && npm run prepare:emulator && firebase emulators:exec --only auth,firestore,functions --project demo-taskgo \"npm run verify:auth -w @talkgo/web\"",
     "test:workspace": "npm run build:functions && npm run prepare:emulator && firebase emulators:exec --only auth,firestore,functions --project demo-taskgo \"npm run verify:workspace -w @talkgo/web\"",
     "test:workspace-types": "firebase emulators:exec --only auth,firestore --project demo-taskgo \"npm run verify:workspace-types -w @talkgo/web\"",
