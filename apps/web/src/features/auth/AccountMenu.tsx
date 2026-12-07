@@ -8,10 +8,13 @@ import {
 import { signOutAndReset } from './authActions';
 import { getAuthErrorMessage } from './authErrors';
 import type { UserProfile } from './userProfile';
+import type { Functions } from 'firebase/functions';
+import { httpsCallable } from 'firebase/functions';
 import styles from './AccountMenu.module.scss';
 
 interface AccountMenuProps {
   auth: Auth;
+  functions: Functions;
   user: User;
   displayName: string;
   profile: UserProfile;
@@ -20,7 +23,7 @@ interface AccountMenuProps {
   onRefresh: () => Promise<void>;
 }
 
-export function AccountMenu({ auth, user, displayName, profile, onSaveName, onSaveDetails, onRefresh }: AccountMenuProps) {
+export function AccountMenu({ auth, functions, user, displayName, profile, onSaveName, onSaveDetails, onRefresh }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export function AccountMenu({ auth, user, displayName, profile, onSaveName, onSa
     try {
       await action();
       setMessage(successMessage);
-      await onRefresh();
+      if (auth.currentUser) await onRefresh();
     } catch (error) {
       setErrorMessage(error instanceof Error && !('code' in error) ? error.message : getAuthErrorMessage(error));
     } finally {
@@ -81,6 +84,13 @@ export function AccountMenu({ auth, user, displayName, profile, onSaveName, onSa
           {message && <p className={styles.success} role="status">{message}</p>}
           {errorMessage && <p className={styles.error} role="alert">{errorMessage}</p>}
           <button className={styles.signOut} type="button" disabled={pending} onClick={() => run(() => signOutAndReset(auth))}>로그아웃</button>
+          <button className={styles.deleteAccount} type="button" disabled={pending} onClick={() => {
+            if (!window.confirm('계정을 삭제할까요? 프로필·알림·멤버십이 삭제되며, 채팅과 업무 기록은 팀 기록으로 남습니다. 소유 중인 워크스페이스가 있으면 먼저 이전해야 합니다.')) return;
+            void run(async () => {
+              await httpsCallable(functions, 'deleteMyAccount')({ confirm: true });
+              await signOutAndReset(auth);
+            });
+          }}>계정 및 개인정보 삭제</button>
         </section>
       )}
     </div>

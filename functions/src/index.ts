@@ -25,7 +25,8 @@ import { openDirectMessage } from './directMessages.js';
 import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
 import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
 import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
-import { readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
+import { readDailyUsage, readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
+import { deleteAccountData } from './accountDeletion.js';
 
 initializeApp();
 const db = getFirestore();
@@ -203,13 +204,25 @@ export const removePushSubscription = onCall({ region, enforceAppCheck }, async 
 export const getRuntimeControlsCallable = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   if (user.customClaims?.talkgoOpsAdmin !== true) throw new HttpsError('permission-denied', '운영 권한이 필요합니다.');
-  return readRuntimeControls(db);
+  const [controls, usage] = await Promise.all([readRuntimeControls(db), readDailyUsage(db)]);
+  return { ...controls, usage };
 });
 
 export const setRuntimeControlCallable = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   if (user.customClaims?.talkgoOpsAdmin !== true) throw new HttpsError('permission-denied', '운영 권한이 필요합니다.');
   return setRuntimeControl(db, user.uid, request.data);
+});
+
+export const deleteMyAccount = onCall({ region, enforceAppCheck, timeoutSeconds: 120 }, async (request) => {
+  const user = await activeUser(request);
+  if (!request.auth || typeof request.auth.token.auth_time !== 'number' || Date.now() / 1000 - request.auth.token.auth_time > 300) {
+    throw new HttpsError('failed-precondition', '보안을 위해 다시 로그인한 뒤 5분 안에 계정 삭제를 요청해 주세요.');
+  }
+  if (!request.data || typeof request.data !== 'object' || Array.isArray(request.data) || Object.keys(request.data).length !== 1 || request.data.confirm !== true) {
+    throw new HttpsError('invalid-argument', '계정 삭제 확인이 필요합니다.');
+  }
+  return deleteAccountData(db, user.uid, user.email!);
 });
 
 export const deliverNotificationPush = onDocumentCreated({ document: 'notifications/{notificationId}', region, retry: true }, async (event) => {

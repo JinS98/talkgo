@@ -52,3 +52,23 @@ export async function readRuntimeControls(db: Firestore) {
     audit: audit.docs.map((item) => ({ id: item.id, ...item.data(), createdAt: item.get('createdAt')?.toDate?.().toISOString?.() ?? null })),
   };
 }
+
+export async function readDailyUsage(db: Firestore, now = new Date()) {
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const day = kst.toISOString().slice(0, 10).replaceAll('-', '');
+  const minuteWindow = Math.floor(now.getTime() / 60_000) * 60_000;
+  const [ai, meetup, upload, chat] = await Promise.all([
+    db.doc(`usageCounters/${kst.toISOString().slice(0, 10)}_ai_global`).get(),
+    db.doc(`meetupProviderUsage/${day}`).get(),
+    db.doc(`usageCounters/${day}_upload_global`).get(),
+    db.doc(`chatGlobalRateLimits/${minuteWindow}`).get(),
+  ]);
+  return {
+    dayKst: kst.toISOString().slice(0, 10),
+    aiSuggestionsToday: Number(ai.get('count') ?? 0),
+    meetupRouteCallsToday: Number(meetup.get('routeCalls') ?? 0),
+    meetupEstimatedCostWonToday: Number(meetup.get('estimatedCostWon') ?? 0),
+    attachmentBytesToday: Number(upload.get('bytes') ?? 0),
+    chatMessagesCurrentMinute: Number(chat.get('windowStart') === minuteWindow ? chat.get('count') ?? 0 : 0),
+  };
+}

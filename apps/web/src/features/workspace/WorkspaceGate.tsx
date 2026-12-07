@@ -205,7 +205,7 @@ export function WorkspaceGate({ auth, user, db, functions, profile, onSaveName, 
   }
 
   if (!ready) return <div className={styles.loading} role="status">워크스페이스를 불러오는 중입니다…</div>;
-  if (workspaceLoadError) return <main className={styles.page}><section className={styles.card} role="alert"><h1>워크스페이스를 불러오지 못했습니다</h1><p>연결 상태와 로그인 상태를 확인한 뒤 다시 시도해 주세요.</p><button className={styles.retryButton} type="button" onClick={() => { setReady(false); setWorkspaceLoadAttempt((attempt) => attempt + 1); }}>다시 시도</button><div className={styles.emptyAccount}><AccountMenu auth={auth} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div></section></main>;
+  if (workspaceLoadError) return <main className={styles.page}><section className={styles.card} role="alert"><h1>워크스페이스를 불러오지 못했습니다</h1><p>연결 상태와 로그인 상태를 확인한 뒤 다시 시도해 주세요.</p><button className={styles.retryButton} type="button" onClick={() => { setReady(false); setWorkspaceLoadAttempt((attempt) => attempt + 1); }}>다시 시도</button><div className={styles.emptyAccount}><AccountMenu auth={auth} functions={functions} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div></section></main>;
   if (!selected && createdWorkspaceId) return <div className={styles.loading} role="status">워크스페이스를 준비하는 중입니다…</div>;
 
   if (!selected) return (
@@ -237,7 +237,7 @@ export function WorkspaceGate({ auth, user, db, functions, profile, onSaveName, 
             <p className={styles.waitingHint}>아직 초대 메일이 없다면 이 화면에서 기다려도 됩니다. 워크스페이스를 만들 필요는 없습니다.</p>
           </section>
         </div>
-        <div className={styles.emptyAccount}><AccountMenu auth={auth} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
+        <div className={styles.emptyAccount}><AccountMenu auth={auth} functions={functions} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
       </div>
     </main>
   );
@@ -251,7 +251,7 @@ export function WorkspaceGate({ auth, user, db, functions, profile, onSaveName, 
     </form>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.secondaryButton} type="button" onClick={() => { setShowCreatePage(false); setError(''); }}>취소</button>
-    <div className={styles.emptyAccount}><AccountMenu auth={auth} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
+    <div className={styles.emptyAccount}><AccountMenu auth={auth} functions={functions} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
   </section></main>;
 
   if (!selectedWorkspaceType) return <div className={styles.loading} role="status">워크스페이스 유형을 확인하는 중입니다…</div>;
@@ -259,14 +259,14 @@ export function WorkspaceGate({ auth, user, db, functions, profile, onSaveName, 
     <h1>워크스페이스를 열 수 없습니다</h1><p>{selectedWorkspaceType.error}</p>
     <WorkspacePicker selected={selected} workspaces={workspaces} types={workspaceTypes} onSelect={switchWorkspace} onCreate={() => setShowCreatePage(true)} />
     <button className={styles.retryButton} type="button" onClick={() => { setWorkspaceTypes((current) => ({ ...current, [selected.workspaceId]: {} })); setWorkspaceTypeAttempt((attempt) => attempt + 1); }}>다시 시도</button>
-    <div className={styles.emptyAccount}><AccountMenu auth={auth} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
+    <div className={styles.emptyAccount}><AccountMenu auth={auth} functions={functions} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} /></div>
   </section></main>;
 
   return (
     <div className={styles.shell}>
       <App auth={auth} db={db} functions={functions} workspaceId={selected.workspaceId} workspaceName={selected.name} workspaceType={selectedWorkspaceType.type} userId={user.uid} senderName={displayName} canManageWorkspace={selected.role === 'owner'} workspaceControls={
         <WorkspacePicker selected={selected} workspaces={workspaces} types={workspaceTypes} onSelect={switchWorkspace} onCreate={() => setShowCreatePage(true)} />
-      } accountControls={<AccountMenu auth={auth} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} />} workspaceManagement={selected.role === 'owner' && <div className={styles.management}>
+      } accountControls={<AccountMenu auth={auth} functions={functions} user={user} displayName={displayName} profile={profile} onSaveName={onSaveName} onSaveDetails={onSaveDetails} onRefresh={onRefresh} />} workspaceManagement={selected.role === 'owner' && <div className={styles.management}>
         <div className={styles.managementHeading}><p className={styles.eyebrow}>WORKSPACE</p><h1>{selected.name} 관리</h1><p>멤버와 초대 현황을 확인하고 새 멤버를 초대하세요.</p></div>
         <div className={styles.managementGrid}>
           <section className={styles.managementCard} aria-labelledby="invite-title"><div className={styles.cardHeading}><h2 id="invite-title">멤버 초대</h2></div><p className={styles.helper}>이메일 주소로 초대 링크를 보냅니다. 상대방은 같은 주소로 로그인해 수락할 수 있습니다.</p>
