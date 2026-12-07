@@ -1,6 +1,6 @@
 # Cloud Functions
 
-`inviteMember`, `listInvites`, `revokeInvite`, `acceptInvite` 호출형 함수가 초대 권한을 검증합니다. `createTask`는 로그인 사용자·워크스페이스 멤버십·담당자·원본 메시지 접근 권한을 검증한 뒤 공개 업무 메타데이터를 기록합니다. `respondTask`는 요청·진행·검수 상태 전이와 제출·완료 알림을 트랜잭션으로 처리합니다. `completeExpiredReviews`는 1분 간격 예약 함수로, 기한 초과 자동 완료와 잔여 8/2근무시간 알림을 처리합니다. `markNotificationRead`는 본인의 알림만 읽음 처리합니다. `suggestTask`는 명시적 버튼 클릭 후 선택 메시지 한 건의 본문으로만 AI 제목 후보를 제안합니다. DM은 참여자만 호출할 수 있습니다. 같은 사용자·메시지·모델의 결과는 7일간 캐시하며 새 호출은 하루 10회로 제한합니다. 초대 주소는 Gmail에 제한되지 않으며 수락하는 사용자의 확인된 로그인 이메일과 일치해야 합니다. 워크스페이스 생성은 Firestore 규칙으로 검증한 클라이언트 일괄 쓰기이며 초대 함수를 호출하지 않습니다. 함수 리전은 `asia-northeast3`입니다.
+`inviteMember`, `listInvites`, `revokeInvite`, `acceptInvite` 호출형 함수가 초대 권한을 검증합니다. `createTask`는 로그인 사용자·워크스페이스 멤버십·담당자·원본 메시지 접근 권한을 검증한 뒤 공개 업무 메타데이터를 기록합니다. `respondTask`는 요청·진행·검수 상태 전이와 제출·완료 알림을 트랜잭션으로 처리합니다. `completeExpiredReviews`는 1분 간격 예약 함수로, 기한 초과 자동 완료와 잔여 8/2근무시간 알림을 처리합니다. `markNotificationRead`는 본인의 알림만 읽음 처리합니다. `suggestTask`는 명시적 버튼 클릭 후 선택 메시지 한 건의 본문으로만 AI 제목 후보를 제안합니다. DM은 참여자만 호출할 수 있습니다. 같은 사용자·메시지·모델의 결과는 7일간 캐시하며 새 호출은 하루 10회로 제한합니다. `createMeetupProposal`와 `listMeetupProposals`는 모임 공간 멤버와 참석 대상만 확인해 제안을 저장·조회하며, 시작·종료 시각 미정과 시간대·응답 기한을 서버에서 검증합니다. 투표 전에는 `meetupEvents`를 만들지 않으며, 모임 컬렉션의 직접 클라이언트 접근은 계속 차단됩니다. 초대 주소는 Gmail에 제한되지 않으며 수락하는 사용자의 확인된 로그인 이메일과 일치해야 합니다. 워크스페이스 생성은 Firestore 규칙으로 검증한 클라이언트 일괄 쓰기이며 초대 함수를 호출하지 않습니다. 함수 리전은 `asia-northeast3`입니다.
 
 업무 생성 스키마와 권한은 `npm run test:task-model`로 검증합니다. 호출 요청의 날짜는 UTC ISO 문자열이며, 저장 문서는 Firestore Timestamp를 사용합니다.
 

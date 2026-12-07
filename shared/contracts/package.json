@@ -10,6 +10,9 @@
     },
     "./task": {
       "types": "./src/task.ts"
+    },
+    "./meetup": {
+      "types": "./src/meetup.ts"
     }
   }
 }

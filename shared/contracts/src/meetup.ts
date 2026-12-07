@@ -1,0 +1,71 @@
+export type MeetupProposalStatus = 'OPEN' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
+export type MeetupVoteChoice = 'YES' | 'CHANGE_REQUEST' | 'DECLINE';
+export type MeetupEventStatus = 'CONFIRMED' | 'CANCELLED';
+
+export interface CreateMeetupProposalRequest {
+  workspaceId: string;
+  title: string;
+  attendeeIds: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  timeZone: string;
+  location: string | null;
+  description: string | null;
+  responseDeadlineAt: string;
+  sourceMessageId?: string | null;
+}
+
+export interface MeetupVoteCounts {
+  yes: number;
+  changeRequest: number;
+  decline: number;
+}
+
+export interface MeetupProposalRecord<TimestampValue> {
+  workspaceId: string;
+  createdById: string;
+  eligibleMemberIds: string[];
+  title: string;
+  startsAt: TimestampValue | null;
+  endsAt: TimestampValue | null;
+  timeZone: string;
+  location: string | null;
+  description: string | null;
+  responseDeadlineAt: TimestampValue;
+  sourceMessageId?: string;
+  status: MeetupProposalStatus;
+  version: number;
+  voteCounts: MeetupVoteCounts;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
+export interface MeetupVoteRecord<TimestampValue> {
+  proposalVersion: number;
+  voterId: string;
+  choice: MeetupVoteChoice;
+  respondedAt: TimestampValue;
+  reason?: string;
+}
+
+export interface MeetupEventRecord<TimestampValue> {
+  workspaceId: string;
+  proposalId: string;
+  proposalVersion: number;
+  participantIds: string[];
+  title: string;
+  startsAt: TimestampValue;
+  endsAt: TimestampValue;
+  timeZone: string;
+  location: string | null;
+  status: MeetupEventStatus;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
+  seriesId?: string;
+  occurrenceNumber?: number;
+}
+
+export interface MeetupAttendee {
+  uid: string;
+  displayName: string;
+}

@@ -9,6 +9,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import nodemailer from 'nodemailer';
 import { createTaskRecord } from './taskModel.js';
 import { createMeetingRecord } from './meetingModel.js';
+import { createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords } from './meetupModel.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -62,6 +63,16 @@ export const resolveMessageReport = onCall({ region, enforceAppCheck }, async (r
 export const createMeeting = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return createMeetingRecord(db, user.uid, request.data);
+});
+
+export const createMeetupProposal = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return createMeetupProposalRecord(db, user.uid, request.data);
+});
+
+export const listMeetupProposals = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return listMeetupProposalRecords(db, user.uid, request.data);
 });
 
 export const respondTask = onCall({ region, enforceAppCheck }, async (request) => {
