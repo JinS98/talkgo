@@ -45,6 +45,17 @@
 .proposalSchedule { margin:12px 0 0; color:#465267; font-size:12px; }
 .proposalRecurrence { margin:7px 0 0; color:#6757a7; font-size:11px; }
 .proposalDescription { margin:9px 0 0; color:var(--muted); font-size:12px; line-height:1.55; white-space:pre-wrap; }
+.recommendationBlock { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.recommendButton { min-height:33px; padding:6px 10px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--accent); cursor:pointer; font:inherit; font-size:11px; font-weight:750; }
+.recommendButton:disabled { cursor:wait; opacity:.55; }
+.recommendationResults { margin-top:10px; padding:11px 12px; border-radius:8px; background:#f7f8fa; color:#596579; font-size:11px; }
+.recommendationResults > p { margin:0; line-height:1.55; }
+.recommendationResults ol { display:grid; gap:7px; margin:0; padding:0; list-style:none; }
+.recommendationResults li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px; border:1px solid var(--line); border-radius:7px; background:var(--surface); }
+.recommendationResults li > div { display:grid; gap:4px; min-width:0; }
+.recommendationResults li strong { color:var(--ink); font-size:12px; }
+.recommendationResults li span,.recommendationResults li a { color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
+.recommendationResults li button { flex:0 0 auto; min-height:30px; padding:5px 8px; border:1px solid var(--accent); border-radius:6px; background:var(--surface); color:var(--accent); cursor:pointer; font:inherit; font-size:10px; font-weight:700; }
 .voteSummary { display:flex; flex-wrap:wrap; gap:7px 15px; margin-top:15px; padding:11px 12px; border-radius:7px; background:#f7f8fa; color:#687386; font-size:11px; }
 .voteSummary b { color:var(--ink); }
 .myVote { margin:12px 0 0; color:#465267; font-size:11px; font-weight:700; }

@@ -13,6 +13,7 @@ import { cancelMeetupProposal as cancelMeetupProposalRecord, closeExpiredMeetupP
 import { generateMeetupSeriesOccurrences } from './meetupRecurrence.js';
 import { listMeetupEvents as listMeetupEventRecords, respondMeetupEvent as respondToMeetupEvent } from './meetupEvents.js';
 import { getMeetupOriginPreferences, updateMeetupOriginPreferences } from './meetupPreferences.js';
+import { recommendMeetupLocations } from './meetupRecommendations.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -26,6 +27,7 @@ const region = 'asia-northeast3';
 const enforceAppCheck = process.env.TALKGO_ENFORCE_APP_CHECK === 'true';
 const smtpUrl = defineSecret('INVITE_SMTP_URL');
 const taskAiKey = defineSecret('OPENAI_API_KEY');
+const kakaoRestApiKey = defineSecret('KAKAO_REST_API_KEY');
 const inviteLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {
@@ -112,6 +114,11 @@ export const getMyMeetupOriginPreferences = onCall({ region, enforceAppCheck }, 
 export const updateMyMeetupOriginPreferences = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return updateMeetupOriginPreferences(db, user.uid, request.data);
+});
+
+export const recommendMeetupLocationsCallable = onCall({ region, enforceAppCheck, secrets: [kakaoRestApiKey], timeoutSeconds: 120 }, async (request) => {
+  const user = await activeUser(request);
+  return recommendMeetupLocations(db, user.uid, request.data, kakaoRestApiKey.value());
 });
 
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {

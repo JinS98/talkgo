@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
 import type { Timestamp } from 'firebase/firestore';
-import type { MeetupEventWithAttendance, MeetupOccurrenceAttendance, MeetupProposalWithVote, MeetupRecurrenceRule, MeetupVoteChoice } from '@talkgo/contracts/meetup';
+import type { MeetupEventWithAttendance, MeetupOccurrenceAttendance, MeetupPlaceRecommendationResult, MeetupProposalWithVote, MeetupRecurrenceRule, MeetupVoteChoice } from '@talkgo/contracts/meetup';
 import type { TaskStatus } from '@talkgo/contracts/task';
 import type { WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
 import { MeetupProposalEditDialog } from '../meetup/MeetupProposalEditDialog';
@@ -74,6 +74,9 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<MeetupProposalWithVote<Timestamp> | null>(null);
+  const [editingLocation, setEditingLocation] = useState<string | undefined>();
+  const [recommendationPendingId, setRecommendationPendingId] = useState('');
+  const [recommendations, setRecommendations] = useState<Record<string, MeetupPlaceRecommendationResult>>({});
   const load = useCallback(async () => {
     setError(''); setLoading(true);
     try {
@@ -132,6 +135,20 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
     } finally { setAttendancePendingId(''); }
   }
 
+  async function recommendLocations(proposal: MeetupProposalWithVote<Timestamp>) {
+    if (recommendationPendingId) return;
+    setRecommendationPendingId(proposal.id); setError(''); setNotice('');
+    try {
+      const result = await callWorkspace<MeetupPlaceRecommendationResult>(auth, functions, 'recommendMeetupLocationsCallable', { workspaceId, proposalId: proposal.id });
+      setRecommendations((current) => ({ ...current, [proposal.id]: result }));
+    } catch (cause) {
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+      setError(code === 'functions/resource-exhausted' ? '장소 추천 월간 사용 한도에 도달했습니다. 장소를 직접 입력해 주세요.'
+        : code === 'functions/failed-precondition' ? '응답 중인 제안에서만 장소를 추천할 수 있습니다.'
+          : '장소를 추천받지 못했습니다. 장소를 직접 입력하거나 잠시 후 다시 시도해 주세요.');
+    } finally { setRecommendationPendingId(''); }
+  }
+
   const timeText = (value: Timestamp | null, zone: string) => value
     ? new Intl.DateTimeFormat('ko-KR', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(value.toDate()) : '미정';
 
@@ -151,6 +168,15 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
           <div className={styles.proposalCardHeading}><div><span className={`${styles.proposalStatus} ${proposal.status === 'CONFIRMED' ? styles.confirmed : expired ? styles.expired : proposal.status === 'CANCELLED' ? styles.cancelled : ''}`}>{proposal.status === 'CONFIRMED' ? '확정' : expired ? '마감' : proposal.status === 'OPEN' ? '응답 중' : '취소'}</span><h3>{proposal.title}</h3></div><small>응답 기한 {timeText(proposal.responseDeadlineAt, proposal.timeZone)}</small></div>
           <p className={styles.proposalSchedule}>{timeText(proposal.startsAt, proposal.timeZone)}{proposal.endsAt ? ` – ${timeText(proposal.endsAt, proposal.timeZone)}` : ''} · {proposal.location ?? '장소 미정'}</p>
           {proposal.recurrence && <p className={styles.proposalRecurrence}>반복: {recurrenceText(proposal.recurrence, proposal.timeZone)}</p>}
+          {proposal.status === 'OPEN' && <div className={styles.recommendationBlock}>
+            <button type="button" className={styles.recommendButton} disabled={Boolean(recommendationPendingId)} onClick={() => void recommendLocations(proposal)}>{recommendationPendingId === proposal.id ? '장소 후보 찾는 중…' : '중간 장소 3곳 추천'}</button>
+            {recommendations[proposal.id] && <div className={styles.recommendationResults}>
+              {recommendations[proposal.id].reason === 'API_NOT_CONFIGURED' ? <p>지도 API 설정이 없어 추천을 사용할 수 없습니다. 장소를 직접 입력해 주세요.</p>
+                : recommendations[proposal.id].reason === 'NO_CONSENTED_ORIGINS' ? <p>출발 지역 제공에 동의한 참석자가 없습니다. 내 출발 정보에서 동의하거나 장소를 직접 입력해 주세요.</p>
+                  : recommendations[proposal.id].reason === 'NO_CANDIDATES' ? <p>추천 장소를 찾지 못했습니다. 장소를 직접 입력해 주세요.</p>
+                    : <><p>{recommendations[proposal.id].missingOriginCount ? `출발 정보가 없는 참석자 ${recommendations[proposal.id].missingOriginCount}명은 계산에서 제외했습니다.` : '동의한 참석자의 출발 정보를 기준으로 계산했습니다.'}{recommendations[proposal.id].routeFailureCount ? ` 경로 조회가 안 된 참석자·장소 조합 ${recommendations[proposal.id].routeFailureCount}건은 시간 비교에서 제외했습니다.` : ''}</p><ol>{recommendations[proposal.id].suggestions.map((suggestion) => <li key={suggestion.id}><div><strong>{suggestion.name}</strong><span>{suggestion.address} · 평균 예상 {suggestion.averageMinutes}분 · 최장 {suggestion.maximumMinutes}분 · 중심 접근도 {suggestion.poiScore}/100</span><a href={suggestion.placeUrl} target="_blank" rel="noreferrer">Kakao에서 보기</a></div>{proposal.createdById === viewerId && <button type="button" disabled={Boolean(pendingId)} onClick={() => { setEditingLocation(suggestion.address); setEditing(proposal); }}>장소로 수정</button>}</li>)}</ol></>}
+            </div>}
+          </div>}
           {proposal.description && <p className={styles.proposalDescription}>{proposal.description}</p>}
           <div className={styles.voteSummary} aria-label="투표 현황"><span>찬성 <b>{proposal.voteCounts.yes}</b></span><span>변경 요청 <b>{proposal.voteCounts.changeRequest}</b></span><span>불참 <b>{proposal.voteCounts.decline}</b></span><span>미응답 <b>{unanswered}</b></span><span>총 {proposal.eligibleMemberIds.length}명</span></div>
           <p className={styles.myVote}>내 응답: {proposal.myVote === 'YES' ? '참석 가능' : proposal.myVote === 'CHANGE_REQUEST' ? '일정 변경 요청' : proposal.myVote === 'DECLINE' ? '불참' : '미응답'}</p>
@@ -170,6 +196,6 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
           <div className={styles.voteActions}><button type="button" disabled={Boolean(attendancePendingId)} onClick={() => void respondToOccurrence(event, 'ATTENDING')}>{attendancePendingId === event.id ? '저장 중…' : '이 회차 참석'}</button><button type="button" disabled={Boolean(attendancePendingId)} onClick={() => void respondToOccurrence(event, 'NOT_ATTENDING')}>이 회차 불참</button></div>
         </article>)}</div>}
     </section>
-    {editing && <MeetupProposalEditDialog auth={auth} functions={functions} workspaceId={workspaceId} viewerId={viewerId} members={members} proposal={editing} onClose={() => setEditing(null)} onUpdated={(message) => { setEditing(null); setNotice(message); void load(); }} />}
+    {editing && <MeetupProposalEditDialog auth={auth} functions={functions} workspaceId={workspaceId} viewerId={viewerId} members={members} proposal={editing} initialLocation={editingLocation} onClose={() => { setEditing(null); setEditingLocation(undefined); }} onUpdated={(message) => { setEditing(null); setEditingLocation(undefined); setNotice(message); void load(); }} />}
   </section>;
 }

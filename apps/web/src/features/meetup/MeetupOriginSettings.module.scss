@@ -8,6 +8,11 @@
 .card[open] .chevron { transform:rotate(180deg); }
 .card form { padding:0 18px 16px; }
 .privacy { margin:0 0 14px; color:var(--muted); font-size:11px; line-height:1.55; }
+.consent { display:flex; align-items:flex-start; gap:9px; margin-bottom:14px; padding:11px 12px; border:1px solid var(--line); border-radius:7px; background:#fafaff; cursor:pointer; }
+.consent input { margin:2px 0 0; accent-color:var(--accent); }
+.consent span { display:grid; gap:4px; }
+.consent strong { color:var(--ink); font-size:11px; }
+.consent small { color:var(--muted); font-size:10px; font-weight:400; line-height:1.5; }
 .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .fields label { display:grid; gap:6px; color:var(--ink); font-size:11px; font-weight:700; }
 .fields label small { color:var(--muted); font-size:10px; font-weight:500; }

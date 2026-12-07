@@ -14,16 +14,16 @@ function localDateTime(value: Timestamp | null | undefined): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerId, members, proposal, onClose, onUpdated }: {
+export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerId, members, proposal, initialLocation, onClose, onUpdated }: {
   auth: Auth; functions: Functions; workspaceId: string; viewerId: string; members: WorkspaceMember[];
-  proposal: MeetupProposalWithVote<Timestamp>; onClose: () => void; onUpdated: (message: string) => void;
+  proposal: MeetupProposalWithVote<Timestamp>; initialLocation?: string; onClose: () => void; onUpdated: (message: string) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [title, setTitle] = useState(proposal.title);
   const [attendeeIds, setAttendeeIds] = useState(proposal.eligibleMemberIds);
   const [startsAt, setStartsAt] = useState(localDateTime(proposal.startsAt));
   const [endsAt, setEndsAt] = useState(localDateTime(proposal.endsAt));
-  const [location, setLocation] = useState(proposal.location ?? '');
+  const [location, setLocation] = useState(initialLocation ?? proposal.location ?? '');
   const [description, setDescription] = useState(proposal.description ?? '');
   const [responseDeadlineAt, setResponseDeadlineAt] = useState(localDateTime(proposal.responseDeadlineAt));
   const [recurrenceEnabled, setRecurrenceEnabled] = useState(Boolean(proposal.recurrence));

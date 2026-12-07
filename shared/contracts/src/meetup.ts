@@ -9,7 +9,31 @@ export interface MeetupOriginPreferences<TimestampValue> {
   transportMode: MeetupTransportMode;
   dayOfOriginArea: string | null;
   dayOfTransportMode: MeetupTransportMode | null;
+  shareOriginForRecommendations: boolean;
   updatedAt: TimestampValue | null;
+}
+
+export interface MeetupPlaceSuggestion {
+  id: string;
+  name: string;
+  address: string;
+  placeUrl: string;
+  averageMinutes: number;
+  maximumMinutes: number;
+  varianceMinutes: number;
+  routeCoverage: number;
+  poiScore: number;
+  purposeScore: number;
+  score: number;
+}
+
+export interface MeetupPlaceRecommendationResult {
+  suggestions: MeetupPlaceSuggestion[];
+  missingOriginCount: number;
+  routeFailureCount: number;
+  routeCalls: number;
+  estimatedCostWon: number;
+  reason: 'OK' | 'API_NOT_CONFIGURED' | 'NO_CONSENTED_ORIGINS' | 'NO_CANDIDATES';
 }
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
