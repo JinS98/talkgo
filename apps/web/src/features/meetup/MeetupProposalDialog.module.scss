@@ -10,6 +10,18 @@
 .source strong,.field>span,.attendees legend { color:#5f6b7d; font-size:11px; font-weight:750; }
 .source p { max-height:72px; margin:6px 0; overflow:auto; color:#384456; font-size:12px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
 .source small,.attendees>small,.timeFields>small { color:#8792a2; font-size:10px; line-height:1.5; }
+.recurrenceBox { min-width:0; margin:12px 0; padding:12px; border:1px solid #e4e7ed; border-radius:8px; background:#fafbfc; }
+.recurrenceBox legend { padding:0 6px; }
+.recurrenceBox legend label,.holidayOption { display:flex; align-items:center; gap:7px; color:#465267; font-size:11px; font-weight:700; cursor:pointer; }
+.recurrenceBox input[type=checkbox] { accent-color:var(--accent); }
+.recurrenceFields { display:grid; gap:10px; }
+.recurrenceRow { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; color:#5f6b7d; font-size:11px; font-weight:700; }
+.recurrenceRow select,.recurrenceRow input { min-width:0; min-height:34px; padding:6px 9px; border:1px solid #dce1e8; border-radius:6px; background:#fff; color:#283345; font:inherit; font-size:11px; }
+.weekdayOptions { display:flex; flex-wrap:wrap; gap:6px; }
+.weekdayOptions label { display:inline-flex; align-items:center; gap:4px; padding:5px 7px; border:1px solid #e0e4eb; border-radius:6px; background:#fff; color:#556176; font-size:10px; cursor:pointer; }
+.weekdayOptions input { accent-color:var(--accent); }
+.holidayOption { width:max-content; }
+.recurrenceHint { margin:0; color:#8792a2; font-size:10px; line-height:1.5; }
 .form { padding:7px 26px 14px; }
 .field { display:grid; grid-template-columns:112px minmax(0,1fr); align-items:center; gap:13px; min-width:0; padding:11px 0; border-bottom:1px solid #edf0f3; }
 .field input,.field textarea { width:100%; min-width:0; min-height:38px; padding:8px 10px; border:1px solid #dce1e8; border-radius:6px; outline:0; background:#fff; color:#283345; font:inherit; font-size:12px; }
@@ -34,4 +46,4 @@
 .actions button[type=submit] { border-color:var(--accent); background:var(--accent); color:#fff; }
 .actions button[type=submit]:hover:not(:disabled) { background:#493ab9; }
 .actions button:disabled { cursor:wait; opacity:.55; }
-@media(max-width:560px) { .header,.source { padding-left:18px; padding-right:18px; } .form { padding:6px 18px 12px; } .field { grid-template-columns:1fr; gap:6px; } .memberList { grid-template-columns:1fr; } .timeFields { grid-template-columns:1fr; } .actions { padding:10px 18px 12px; } }
+@media(max-width:560px) { .header,.source { padding-left:18px; padding-right:18px; } .form { padding:6px 18px 12px; } .field { grid-template-columns:1fr; gap:6px; } .memberList { grid-template-columns:1fr; } .timeFields { grid-template-columns:1fr; } .recurrenceRow { grid-template-columns:1fr; gap:6px; } .actions { padding:10px 18px 12px; } }

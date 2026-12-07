@@ -1,6 +1,6 @@
 # Talkgo 데이터 스키마·무손실 이전 설계
 
-38일차 설계 기준 (2026-11-26). [37일차 권한 정책](daily/day-37.md)과 [Talkgo 기획서](https://app.notion.com/p/Talkgo-422c883fa202817881fadbd1c2eea1db)를 따른다. 49~52일차에 제안 생성·참석자 전용 목록, 버전별 투표·전원 찬성 확정, 수정·취소·마감 이력을 로컬 코드로 구현했다. Firestore Rules의 직접 접근은 기본 거부이며, 새 컬렉션과 색인은 운영 환경에 배포하지 않았다.
+38일차 설계 기준 (2026-11-26). [37일차 권한 정책](daily/day-37.md)과 [Talkgo 기획서](https://app.notion.com/p/Talkgo-422c883fa202817881fadbd1c2eea1db)를 따른다. 49~53일차에 제안 생성·참석자 전용 목록, 버전별 투표·전원 찬성 확정, 수정·취소·마감 이력과 반복 규칙을 로컬 코드로 구현했다. Firestore Rules의 직접 접근은 기본 거부이며, 새 컬렉션과 색인은 운영 환경에 배포하지 않았다.
 
 41일차에 유형별 생성·전환, 호환 읽기, 업무용 서버 검증, 생성 Rules를 로컬에서 구현·검증했다. 운영 배포와 백필은 별개이며 결과는 [41일차 기록](daily/day-41.md)에 있다.
 
@@ -25,11 +25,11 @@
 | 경로 | 필수 필드와 제약 | 권한·불변식 |
 | --- | --- | --- |
 | `workspaces/{id}` | 기존 필드 + 새 문서는 `type: 'work' | 'meetup'` | 생성 이후 유형 변경 금지. 누락은 레거시 `work`로 읽음 |
-| `meetupProposals/{id}` | `workspaceId`, `createdById`, `eligibleMemberIds`, `title`, `startsAt?`, `endsAt?`, `timeZone`, `location?`, `description?`, `responseDeadlineAt`, `status`, `version`, `voteCounts`, `createdAt`, `updatedAt`, 선택적 `sourceMessageId` | `meetup` 공간만. 제안자는 참석 대상에 포함. 미정 시각·장소는 `null`이며, 확정 전 필수값 검증. 제안자와 참석 대상만 상세 조회. `version >= 1` |
+| `meetupProposals/{id}` | `workspaceId`, `createdById`, `eligibleMemberIds`, `title`, `startsAt?`, `endsAt?`, `timeZone`, `location?`, `description?`, `responseDeadlineAt`, 선택적 `recurrence`, `status`, `version`, `voteCounts`, `createdAt`, `updatedAt`, 선택적 `sourceMessageId` | `meetup` 공간만. 제안자는 참석 대상에 포함. 반복 규칙도 제안에 저장하지만 승인 전에는 시리즈·반복 회차를 만들지 않음. 미정 시각·장소는 `null`. 제안자와 참석 대상만 조회. `version >= 1` |
 | `meetupProposals/{id}/votes/{version}_{uid}` | `proposalVersion`, `voterId`, `choice: 'YES' | 'CHANGE_REQUEST' | 'DECLINE'`, `respondedAt`, 선택적 사유 | 한 버전·한 사람에 문서 하나. 미응답은 문서 없음. 이전 버전 투표는 보존하되 현재 집계에서 제외. 직접 쓰기 금지 |
 | `meetupProposals/{id}/history/{historyId}` | `action`, `actorId`, `fromVersion`, `toVersion`, `changedFields`, `createdAt` | 내용 변경·취소·마감 이력을 서버 callable만 기록. 직접 읽기·쓰기 금지 |
 | `meetupEvents/{id}` | `workspaceId`, `proposalId`, `proposalVersion`, `participantIds`, `title`, `startsAt`, `endsAt`, `timeZone`, `location?`, `status`, `createdAt`, `updatedAt`, 선택적 취소 필드·`seriesId`, `occurrenceNumber` | 참석 대상만 상세 조회. 단건 이벤트 ID는 `p_{proposalId}`로 고정해 중복 확정 방지. 취소 시 기존 이벤트 상태와 취소 이력을 보존 |
-| `meetupSeries/{id}` | `workspaceId`, `proposalId`, `participantIds`, `recurrence`, `timeZone`, `until` 또는 `count`, `generatedThrough`, `revision`, `status`, `createdAt`, `updatedAt` | 첫 규칙 승인 후 생성. 회차는 제한된 기간만 만들고 `s_{seriesId}_{occurrenceNumber}`로 멱등 생성. 변경은 전체/이번/이후 회차를 구분 |
+| `meetupSeries/{id}` | `workspaceId`, `proposalId`, `participantIds`, `title`, `location?`, `startsAt`, `endsAt`, `recurrence(frequency, weekdays, until/count, skipHolidays)`, `timeZone`, `generatedThrough`, `revision`, `status`, `createdAt`, `updatedAt` | 제안 버전 전원 찬성 시 최초 이벤트와 함께 생성. 승인 전 문서·회차 없음. 이후 회차는 제한된 기간만 만들고 `s_{seriesId}_{occurrenceNumber}`로 멱등 생성. 변경은 전체/이번/이후 회차를 구분 |
 
 `meetupProposals.status`는 `OPEN`, `CONFIRMED`, `EXPIRED`, `CANCELLED`로 시작한다. 응답 기한 경과는 `EXPIRED`이며 자동 확정하지 않는다. 날짜·시간·장소·대상 변경은 OPEN 상태에서 트랜잭션으로 `version`을 올리고 현재 집계를 초기화한다. 이전 버전 투표와 변경 이력은 보존하며, 새 버전에서 참석자 전원이 다시 응답해야 한다. 전원 찬성 여부와 이벤트 생성은 같은 트랜잭션에서 확인한다. 확정 후 내용 변경은 기존 일정을 덮어쓰지 않고 별도 변경 제안으로 처리하며, 취소는 일정 상태와 취소 이력을 함께 저장한다.
 

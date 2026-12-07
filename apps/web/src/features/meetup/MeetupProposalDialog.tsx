@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
-import type { CreateMeetupProposalRequest } from '@talkgo/contracts/meetup';
+import type { CreateMeetupProposalRequest, MeetupRecurrenceFrequency } from '@talkgo/contracts/meetup';
 import type { WorkspaceMember } from '../chat/useWorkspaceConversations';
 import { callWorkspace } from '../workspace/workspaceApi';
+import { MeetupRecurrenceFields } from './MeetupRecurrenceFields';
 import styles from './MeetupProposalDialog.module.scss';
 
 function localDateTime(date: Date): string {
@@ -35,6 +36,13 @@ export function MeetupProposalDialog({ auth, functions, workspaceId, sourceMessa
   const [description, setDescription] = useState('');
   const [responseDeadlineAt, setResponseDeadlineAt] = useState(localDateTime(initialDeadline));
   const [attendeeIds, setAttendeeIds] = useState<string[]>([viewerId]);
+  const [recurrenceEnabled, setRecurrenceEnabled] = useState(false);
+  const [recurrenceFrequency, setRecurrenceFrequency] = useState<MeetupRecurrenceFrequency>('WEEKLY');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<'count' | 'until'>('count');
+  const [recurrenceUntil, setRecurrenceUntil] = useState('');
+  const [recurrenceCount, setRecurrenceCount] = useState('8');
+  const [skipHolidays, setSkipHolidays] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const sortedMembers = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'ko'));
@@ -55,6 +63,7 @@ export function MeetupProposalDialog({ auth, functions, workspaceId, sourceMessa
     if (pending) return;
     setError('');
     if (Boolean(startsAt) !== Boolean(endsAt)) { setError('시작과 종료 시각은 함께 입력하거나 둘 다 미정으로 두어 주세요.'); return; }
+    if (recurrenceEnabled && (!startsAt || !endsAt)) { setError('반복 모임에는 첫 일정의 시작과 종료 시각이 필요합니다.'); return; }
     if (!attendeeIds.length) { setError('참석자를 한 명 이상 선택해 주세요.'); return; }
     const deadline = new Date(responseDeadlineAt);
     if (!Number.isFinite(deadline.getTime()) || deadline.getTime() <= Date.now()) { setError('응답 기한은 현재보다 이후로 설정해 주세요.'); return; }
@@ -70,6 +79,13 @@ export function MeetupProposalDialog({ auth, functions, workspaceId, sourceMessa
         location: location.trim() || null,
         description: description.trim() || null,
         responseDeadlineAt: deadline.toISOString(),
+        recurrence: recurrenceEnabled ? {
+          frequency: recurrenceFrequency,
+          weekdays: [...new Set([...recurrenceWeekdays, new Date(startsAt).getDay()])].sort(),
+          until: recurrenceEndMode === 'until' ? isoFromLocal(recurrenceUntil) : null,
+          count: recurrenceEndMode === 'count' ? Number(recurrenceCount) : null,
+          skipHolidays,
+        } : null,
         sourceMessageId,
       };
       await callWorkspace(auth, functions, 'createMeetupProposal', { ...input });
@@ -90,6 +106,7 @@ export function MeetupProposalDialog({ auth, functions, workspaceId, sourceMessa
         <label className={styles.field}><span>모임 이름</span><input ref={titleRef} value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={120} required placeholder="예: 주말 보드게임" /></label>
         <fieldset className={styles.attendees}><legend>참석자</legend><div className={styles.memberList}>{sortedMembers.map((member) => <label key={member.uid}><input type="checkbox" checked={attendeeIds.includes(member.uid)} onChange={() => toggleAttendee(member.uid)} /><span>{member.displayName}{member.uid === viewerId ? ' (나)' : ''}</span></label>)}</div><small>제안자는 자동으로 참석자에 포함됩니다.</small></fieldset>
         <div className={styles.field}><span>일정</span><div className={styles.timeFields}><label><span className={styles.srOnly}>시작 시각</span><input type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} aria-label="시작 시각" /></label><label><span className={styles.srOnly}>종료 시각</span><input type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} aria-label="종료 시각" /></label><small>모르는 일정은 비워둘 수 있습니다. 둘 다 입력하거나 둘 다 비워 주세요.</small></div></div>
+        <MeetupRecurrenceFields startLocal={startsAt} enabled={recurrenceEnabled} onEnabledChange={setRecurrenceEnabled} frequency={recurrenceFrequency} onFrequencyChange={setRecurrenceFrequency} selectedWeekdays={recurrenceWeekdays} onWeekdaysChange={setRecurrenceWeekdays} endMode={recurrenceEndMode} onEndModeChange={setRecurrenceEndMode} untilLocal={recurrenceUntil} onUntilChange={setRecurrenceUntil} count={recurrenceCount} onCountChange={setRecurrenceCount} skipHolidays={skipHolidays} onSkipHolidaysChange={setSkipHolidays} />
         <label className={styles.field}><span>장소</span><input value={location} onChange={(event) => setLocation(event.target.value)} maxLength={240} placeholder="미정이면 비워 두세요" /></label>
         <label className={`${styles.field} ${styles.description}`}><span>설명</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} placeholder="모임에 필요한 내용을 적어 주세요" /></label>
         <label className={styles.field}><span>응답 기한</span><input type="datetime-local" value={responseDeadlineAt} onChange={(event) => setResponseDeadlineAt(event.target.value)} required /></label>

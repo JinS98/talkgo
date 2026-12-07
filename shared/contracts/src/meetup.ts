@@ -1,6 +1,24 @@
 export type MeetupProposalStatus = 'OPEN' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
 export type MeetupVoteChoice = 'YES' | 'CHANGE_REQUEST' | 'DECLINE';
 export type MeetupEventStatus = 'CONFIRMED' | 'CANCELLED';
+export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+
+export interface MeetupRecurrenceRequest {
+  frequency: MeetupRecurrenceFrequency;
+  weekdays: number[];
+  until: string | null;
+  count: number | null;
+  skipHolidays: boolean;
+}
+
+export interface MeetupRecurrenceRule<TimestampValue> {
+  frequency: MeetupRecurrenceFrequency;
+  weekdays: number[];
+  until: TimestampValue | null;
+  count: number | null;
+  skipHolidays: boolean;
+}
+
 export interface CreateMeetupProposalRequest {
   workspaceId: string;
   title: string;
@@ -11,6 +29,7 @@ export interface CreateMeetupProposalRequest {
   location: string | null;
   description: string | null;
   responseDeadlineAt: string;
+  recurrence?: MeetupRecurrenceRequest | null;
   sourceMessageId?: string | null;
 }
 
@@ -33,6 +52,7 @@ export interface UpdateMeetupProposalRequest {
   location: string | null;
   description: string | null;
   responseDeadlineAt: string;
+  recurrence?: MeetupRecurrenceRequest | null;
 }
 
 export interface CancelMeetupProposalRequest { workspaceId: string; proposalId: string }
@@ -65,6 +85,7 @@ export interface MeetupProposalRecord<TimestampValue> {
   location: string | null;
   description: string | null;
   responseDeadlineAt: TimestampValue;
+  recurrence?: MeetupRecurrenceRule<TimestampValue> | null;
   sourceMessageId?: string;
   status: MeetupProposalStatus;
   version: number;
@@ -104,6 +125,23 @@ export interface MeetupEventRecord<TimestampValue> {
   cancelledById?: string;
   seriesId?: string;
   occurrenceNumber?: number;
+}
+
+export interface MeetupSeriesRecord<TimestampValue> {
+  workspaceId: string;
+  proposalId: string;
+  participantIds: string[];
+  title: string;
+  location: string | null;
+  startsAt: TimestampValue;
+  endsAt: TimestampValue;
+  timeZone: string;
+  recurrence: MeetupRecurrenceRule<TimestampValue>;
+  generatedThrough: number;
+  revision: number;
+  status: 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED';
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface MeetupAttendee {

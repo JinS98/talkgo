@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
 import type { Timestamp } from 'firebase/firestore';
-import type { MeetupProposalWithVote } from '@talkgo/contracts/meetup';
+import type { MeetupProposalWithVote, MeetupRecurrenceFrequency } from '@talkgo/contracts/meetup';
 import type { WorkspaceMember } from '../chat/useWorkspaceConversations';
 import { callWorkspace } from '../workspace/workspaceApi';
+import { MeetupRecurrenceFields } from './MeetupRecurrenceFields';
 import styles from './MeetupProposalDialog.module.scss';
 
-function localDateTime(value: Timestamp | null): string {
+function localDateTime(value: Timestamp | null | undefined): string {
   if (!value) return '';
   const date = value.toDate();
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -25,6 +26,13 @@ export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerI
   const [location, setLocation] = useState(proposal.location ?? '');
   const [description, setDescription] = useState(proposal.description ?? '');
   const [responseDeadlineAt, setResponseDeadlineAt] = useState(localDateTime(proposal.responseDeadlineAt));
+  const [recurrenceEnabled, setRecurrenceEnabled] = useState(Boolean(proposal.recurrence));
+  const [recurrenceFrequency, setRecurrenceFrequency] = useState<MeetupRecurrenceFrequency>(proposal.recurrence?.frequency ?? 'WEEKLY');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>(proposal.recurrence?.weekdays ?? []);
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<'count' | 'until'>(proposal.recurrence?.count !== null && proposal.recurrence?.count !== undefined ? 'count' : 'until');
+  const [recurrenceUntil, setRecurrenceUntil] = useState(localDateTime(proposal.recurrence?.until));
+  const [recurrenceCount, setRecurrenceCount] = useState(String(proposal.recurrence?.count ?? 8));
+  const [skipHolidays, setSkipHolidays] = useState(proposal.recurrence?.skipHolidays ?? false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
@@ -38,6 +46,7 @@ export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerI
     event.preventDefault();
     if (pending) return;
     if (Boolean(startsAt) !== Boolean(endsAt)) { setError('시작과 종료 시각은 함께 입력하거나 둘 다 미정으로 두어 주세요.'); return; }
+    if (recurrenceEnabled && (!startsAt || !endsAt)) { setError('반복 모임에는 첫 일정의 시작과 종료 시각이 필요합니다.'); return; }
     if (!attendeeIds.length) { setError('참석자를 한 명 이상 선택해 주세요.'); return; }
     setPending(true); setError('');
     try {
@@ -48,6 +57,13 @@ export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerI
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul',
         location: location.trim() || null, description: description.trim() || null,
         responseDeadlineAt: new Date(responseDeadlineAt).toISOString(),
+        recurrence: recurrenceEnabled ? {
+          frequency: recurrenceFrequency,
+          weekdays: [...new Set([...recurrenceWeekdays, new Date(startsAt).getDay()])].sort(),
+          until: recurrenceEndMode === 'until' ? (recurrenceUntil ? new Date(recurrenceUntil).toISOString() : null) : null,
+          count: recurrenceEndMode === 'count' ? Number(recurrenceCount) : null,
+          skipHolidays,
+        } : null,
       });
       onUpdated(result.status === 'EXPIRED' ? '응답 기한이 지나 제안을 마감 상태로 바꿨습니다.' : result.changed ? '제안을 수정했고 이전 응답을 초기화해 다시 투표를 요청했습니다.' : '변경된 내용이 없습니다.');
     } catch (cause) {
@@ -66,6 +82,7 @@ export function MeetupProposalEditDialog({ auth, functions, workspaceId, viewerI
       <label className={styles.field}><span>모임 이름</span><input value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={120} required /></label>
       <fieldset className={styles.attendees}><legend>참석자</legend><div className={styles.memberList}>{members.map((member) => <label key={member.uid}><input type="checkbox" checked={attendeeIds.includes(member.uid)} onChange={() => toggleAttendee(member.uid)} /><span>{member.displayName}{member.uid === viewerId ? ' (나)' : ''}</span></label>)}</div><small>수정 후 이전 투표는 초기화되며, 새 버전에서 다시 응답해야 합니다.</small></fieldset>
       <div className={styles.field}><span>일정</span><div className={styles.timeFields}><label><span className={styles.srOnly}>시작 시각</span><input type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} aria-label="시작 시각" /></label><label><span className={styles.srOnly}>종료 시각</span><input type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} aria-label="종료 시각" /></label><small>둘 다 입력하거나 둘 다 비워 주세요.</small></div></div>
+      <MeetupRecurrenceFields startLocal={startsAt} enabled={recurrenceEnabled} onEnabledChange={setRecurrenceEnabled} frequency={recurrenceFrequency} onFrequencyChange={setRecurrenceFrequency} selectedWeekdays={recurrenceWeekdays} onWeekdaysChange={setRecurrenceWeekdays} endMode={recurrenceEndMode} onEndModeChange={setRecurrenceEndMode} untilLocal={recurrenceUntil} onUntilChange={setRecurrenceUntil} count={recurrenceCount} onCountChange={setRecurrenceCount} skipHolidays={skipHolidays} onSkipHolidaysChange={setSkipHolidays} />
       <label className={styles.field}><span>장소</span><input value={location} onChange={(event) => setLocation(event.target.value)} maxLength={240} placeholder="미정이면 비워 두세요" /></label>
       <label className={`${styles.field} ${styles.description}`}><span>설명</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={3} /></label>
       <label className={styles.field}><span>응답 기한</span><input type="datetime-local" value={responseDeadlineAt} onChange={(event) => setResponseDeadlineAt(event.target.value)} required /></label>

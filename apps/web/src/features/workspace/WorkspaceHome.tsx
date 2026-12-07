@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Auth } from 'firebase/auth';
 import type { Functions } from 'firebase/functions';
 import type { Timestamp } from 'firebase/firestore';
-import type { MeetupProposalWithVote, MeetupVoteChoice } from '@talkgo/contracts/meetup';
+import type { MeetupProposalWithVote, MeetupRecurrenceRule, MeetupVoteChoice } from '@talkgo/contracts/meetup';
 import type { TaskStatus } from '@talkgo/contracts/task';
 import type { WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
 import { MeetupProposalEditDialog } from '../meetup/MeetupProposalEditDialog';
@@ -16,6 +16,14 @@ const statusLabels: Record<TaskStatus, string> = {
 
 function dueText(value: Timestamp): string {
   return new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' }).format(value.toDate());
+}
+
+function recurrenceText(rule: MeetupRecurrenceRule<Timestamp>, zone: string): string {
+  const frequency = rule.frequency === 'WEEKLY' ? '매주' : rule.frequency === 'BIWEEKLY' ? '격주' : '매월';
+  const weekdayLabels = ['일', '월', '화', '수', '목', '금', '토'];
+  const days = [...rule.weekdays].sort((a, b) => a - b).map((day) => weekdayLabels[day]).join('·');
+  const end = rule.count !== null ? `${rule.count}회` : rule.until ? `${new Intl.DateTimeFormat('ko-KR', { timeZone: zone, month: 'numeric', day: 'numeric' }).format(rule.until.toDate())}까지` : '';
+  return `${frequency} · ${days}요일 · ${end}${rule.skipHolidays ? ' · 공휴일 제외' : ''}`;
 }
 
 export function WorkHome({ name, viewerId, taskState, onOpenBoard, onOpenCalendar, onOpenChat, onOpenTask }: {
@@ -121,6 +129,7 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
         return <article className={styles.proposalCard} key={proposal.id}>
           <div className={styles.proposalCardHeading}><div><span className={`${styles.proposalStatus} ${proposal.status === 'CONFIRMED' ? styles.confirmed : expired ? styles.expired : proposal.status === 'CANCELLED' ? styles.cancelled : ''}`}>{proposal.status === 'CONFIRMED' ? '확정' : expired ? '마감' : proposal.status === 'OPEN' ? '응답 중' : '취소'}</span><h3>{proposal.title}</h3></div><small>응답 기한 {timeText(proposal.responseDeadlineAt, proposal.timeZone)}</small></div>
           <p className={styles.proposalSchedule}>{timeText(proposal.startsAt, proposal.timeZone)}{proposal.endsAt ? ` – ${timeText(proposal.endsAt, proposal.timeZone)}` : ''} · {proposal.location ?? '장소 미정'}</p>
+          {proposal.recurrence && <p className={styles.proposalRecurrence}>반복: {recurrenceText(proposal.recurrence, proposal.timeZone)}</p>}
           {proposal.description && <p className={styles.proposalDescription}>{proposal.description}</p>}
           <div className={styles.voteSummary} aria-label="투표 현황"><span>찬성 <b>{proposal.voteCounts.yes}</b></span><span>변경 요청 <b>{proposal.voteCounts.changeRequest}</b></span><span>불참 <b>{proposal.voteCounts.decline}</b></span><span>미응답 <b>{unanswered}</b></span><span>총 {proposal.eligibleMemberIds.length}명</span></div>
           <p className={styles.myVote}>내 응답: {proposal.myVote === 'YES' ? '참석 가능' : proposal.myVote === 'CHANGE_REQUEST' ? '일정 변경 요청' : proposal.myVote === 'DECLINE' ? '불참' : '미응답'}</p>
