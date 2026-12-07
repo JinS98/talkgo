@@ -127,10 +127,16 @@ export async function getExternalMeetupVote(db: Firestore, value: unknown): Prom
 
 export async function submitExternalMeetupVote(db: Firestore, value: unknown): Promise<{ submitted: boolean }> {
   const input = object(value);
-  if (Object.keys(input).length !== 2 || !('token' in input) || !['YES', 'CHANGE_REQUEST', 'DECLINE'].includes(String(input.choice))) throw new HttpsError('invalid-argument', '투표 내용을 확인해 주세요.');
+  if (Object.keys(input).length !== 4 || !('token' in input) || !['YES', 'CHANGE_REQUEST', 'DECLINE'].includes(String(input.choice))
+    || typeof input.respondentName !== 'string' || input.respondentName.trim().length < 1 || input.respondentName.trim().length > 80
+    || typeof input.respondentEmail !== 'string' || input.respondentEmail.trim().length > 254
+    || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.respondentEmail.trim())) throw new HttpsError('invalid-argument', '이름, 이메일, 참석 응답을 확인해 주세요.');
   const token = tokenValue(input.token);
   const linkId = hashToken(token);
   const linkRef = db.doc(`meetupVoteLinks/${linkId}`);
+  const respondentEmail = input.respondentEmail.trim().toLocaleLowerCase('en-US');
+  const respondentHash = hashToken(`${respondentEmail}`);
+  const respondentName = input.respondentName.trim();
   await db.runTransaction(async (transaction) => {
     const linkSnapshot = await transaction.get(linkRef);
     if (!linkSnapshot.exists || linkSnapshot.get('status') !== 'ACTIVE' || !(linkSnapshot.get('expiresAt') instanceof Timestamp)
@@ -143,9 +149,13 @@ export async function submitExternalMeetupVote(db: Firestore, value: unknown): P
     }
     const proposal = proposalSnapshot.data() as MeetupProposalRecord<Timestamp>;
     if (proposal.responseDeadlineAt.toMillis() <= Date.now()) throw new HttpsError('deadline-exceeded', '모임 응답 기한이 지났습니다.');
+    const respondentRef = db.doc(`meetupProposals/${proposalRef.id}/externalRespondents/${respondentHash}`);
+    const respondentSnapshot = await transaction.get(respondentRef);
+    if (respondentSnapshot.exists) throw new HttpsError('already-exists', '이 이메일 주소로는 이미 이 모임에 응답했습니다.');
     transaction.create(db.doc(`meetupProposals/${proposalRef.id}/externalVotes/${linkId}`), {
-      proposalVersion: proposal.version, choice: input.choice as MeetupVoteChoice, respondedAt: Timestamp.now(),
+      proposalVersion: proposal.version, choice: input.choice as MeetupVoteChoice, respondentName, respondedAt: Timestamp.now(),
     });
+    transaction.create(respondentRef, { voteId: linkId, respondentName, createdAt: Timestamp.now() });
     transaction.update(linkRef, { status: 'USED', choice: input.choice, usedAt: Timestamp.now() });
   });
   return { submitted: true };

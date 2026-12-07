@@ -78,6 +78,13 @@ export interface ExternalMeetupVoteDetails {
   location: string | null;
   responseDeadlineAt: string;
 }
+
+export interface ExternalMeetupVoteSubmission {
+  token: string;
+  choice: MeetupVoteChoice;
+  respondentName: string;
+  respondentEmail: string;
+}
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
 export interface MeetupRecurrenceRequest {
