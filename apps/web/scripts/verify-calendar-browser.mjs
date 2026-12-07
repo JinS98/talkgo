@@ -46,9 +46,15 @@ try {
   await page.getByLabel('이메일', { exact: true }).fill(owner.email);
   await page.getByLabel('비밀번호').fill('StrongPass123!');
   await page.getByRole('button', { name: '이메일로 로그인' }).click();
-  await page.getByRole('button', { name: '캘린더' }).click();
+  await page.getByRole('button', { name: '업무 보드', exact: true }).click();
+  await page.getByRole('article').filter({ hasText: '캘린더 일정 1' }).getByText('마감 겹침 · 같은 담당자 6건 (요청 대기 1건)').waitFor();
+  await page.getByText('확정 전 요청 1건').waitFor();
+  await page.getByRole('button', { name: '캘린더', exact: true }).click();
   const pending = page.getByTitle(/^캘린더 일정 1 ·/).first();
   await pending.waitFor();
+  assert.match(await pending.getAttribute('title'), /같은 담당자 마감 6건, 요청 대기 1건/);
+  assert.equal(await pending.evaluate(element => getComputedStyle(element).borderLeftWidth), '3px');
+  await page.getByText('담당자 마감 겹침').waitFor();
   assert.equal(await pending.evaluate(element => getComputedStyle(element).borderTopStyle), 'dashed');
   const pendingDisplay = await pending.evaluate(element => ({ color: getComputedStyle(element.querySelector('div') ?? element).color, text: element.textContent }));
   assert.match(pendingDisplay.text, /캘린더 일정 1/);
@@ -96,7 +102,7 @@ try {
   await memberPage.getByLabel('이메일', { exact: true }).fill(member.email);
   await memberPage.getByLabel('비밀번호').fill('StrongPass123!');
   await memberPage.getByRole('button', { name: '이메일로 로그인' }).click();
-  await memberPage.getByRole('button', { name: '캘린더' }).click();
+  await memberPage.getByRole('button', { name: '캘린더', exact: true }).click();
   await memberPage.getByTitle(/^회의 · 팀 주간 회의 ·/).waitFor();
   await memberPage.getByRole('button', { name: '내 담당 업무' }).click();
   await memberPage.getByTitle(/^검수 대상 업무 ·/).first().waitFor();

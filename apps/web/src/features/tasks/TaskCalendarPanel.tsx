@@ -13,6 +13,7 @@ import { collection, onSnapshot, query, Timestamp, where, type Firestore } from 
 import { httpsCallable, type Functions } from 'firebase/functions';
 import type { WorkspaceTaskState } from './useWorkspaceTasks';
 import { buildCalendarEvents, canProposeCalendarDue, koreanDateKey, shiftedCalendarDueDate, type CalendarFilter } from './calendarEvents';
+import { buildTaskDueWarnings } from './taskDueWarnings';
 import { respondTask, taskResponseError } from './taskResponseApi';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import styles from './TaskCalendarPanel.module.scss';
@@ -34,8 +35,8 @@ function inputValue(date: Date) {
   return local.toISOString().slice(0, 16);
 }
 function eventTitle(info: MountInfo<EventDisplayInfo>) {
-  const { startsAt, endsAt } = info.event.extendedProps as { startsAt?: string; endsAt?: string };
-  if (startsAt && endsAt) info.el.title = `${info.event.title} · ${dateTime.format(new Date(startsAt))} ~ ${dateTime.format(new Date(endsAt))}`;
+  const { startsAt, endsAt, dueWarning } = info.event.extendedProps as { startsAt?: string; endsAt?: string; dueWarning?: { sameDayCount: number; pendingCount: number; overEightHours: boolean } };
+  if (startsAt && endsAt) info.el.title = `${info.event.title} · ${dateTime.format(new Date(startsAt))} ~ ${dateTime.format(new Date(endsAt))}${dueWarning ? ` · 같은 담당자 마감 ${dueWarning.sameDayCount}건${dueWarning.pendingCount ? `, 요청 대기 ${dueWarning.pendingCount}건` : ''}${dueWarning.overEightHours ? ', 알려진 예상 시간 8시간 초과' : ''}` : ''}`;
 }
 
 export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, taskState }: { auth: Auth; db: Firestore; functions: Functions; workspaceId: string; viewerId: string; taskState: WorkspaceTaskState }) {
@@ -45,6 +46,7 @@ export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, 
   const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
   const [meetingsLoaded, setMeetingsLoaded] = useState(false);
   const [meetingLoadError, setMeetingLoadError] = useState('');
+  const [meetingAttempt, setMeetingAttempt] = useState(0);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [meetingTitle, setMeetingTitle] = useState('');
   const [meetingStart, setMeetingStart] = useState(() => inputValue(new Date(Date.now() + 60 * 60_000)));
@@ -60,12 +62,18 @@ export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, 
   const dialogRef = useModalDialog(meetingOpen);
   const proposalDialogRef = useModalDialog(Boolean(dueProposal));
 
-  const { tasks, loading: tasksLoading, error: taskLoadError } = taskState;
+  const { tasks, loading: tasksLoading, error: taskLoadError, retry: retryTasks } = taskState;
+  const dueWarnings = useMemo(() => buildTaskDueWarnings(tasks.filter(task => task.dueDate instanceof Timestamp).map(task => ({
+    id: task.id, workspaceId: task.workspaceId, assigneeId: task.assigneeId, status: task.status,
+    dueDate: task.dueDate.toDate(), estimatedMinutes: task.estimatedMinutes,
+  }))), [tasks]);
+  const pendingTaskCount = tasks.filter(task => task.status === 'REQUESTED'
+    && (filter === 'team' || filter === 'mine' && task.assigneeId === viewerId || filter === 'review' && task.reviewRequired && task.requesterId === viewerId)).length;
   useEffect(() => onSnapshot(query(collection(db, 'meetings'), where('workspaceId', '==', workspaceId)), snapshot => {
     setMeetings(snapshot.docs.map(item => ({ ...item.data() as Omit<MeetingRecord, 'id'>, id: item.id })));
     setMeetingsLoaded(true);
     setMeetingLoadError('');
-  }, () => { setMeetingsLoaded(true); setMeetingLoadError('회의 일정을 불러오지 못했습니다. 연결 상태를 확인해 주세요.'); }), [db, workspaceId]);
+  }, () => { setMeetingsLoaded(true); setMeetingLoadError('회의 일정을 불러오지 못했습니다. 연결 상태를 확인해 주세요.'); }), [db, workspaceId, meetingAttempt]);
 
   const events = useMemo(() => buildCalendarEvents(tasks.filter(task => task.createdAt instanceof Timestamp && task.dueDate instanceof Timestamp).map(task => ({
     id: task.id, title: task.title, status: task.status, assigneeId: task.assigneeId, requesterId: task.requesterId,
@@ -75,7 +83,11 @@ export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, 
     reviewDeadlineAt: task.reviewDeadlineAt instanceof Timestamp ? task.reviewDeadlineAt.toDate() : null,
   })), meetings.filter(meeting => meeting.startsAt instanceof Timestamp && meeting.endsAt instanceof Timestamp).map(meeting => ({
     id: meeting.id, title: meeting.title, startsAt: meeting.startsAt.toDate(), endsAt: meeting.endsAt.toDate(),
-  })), filter, viewerId), [tasks, meetings, filter, viewerId]);
+  })), filter, viewerId).map(event => {
+    const taskId = typeof event.id === 'string' && event.id.startsWith('task:') ? event.id.slice(5) : null;
+    const dueWarning = taskId ? dueWarnings.get(taskId) : undefined;
+    return dueWarning ? { ...event, extendedProps: { ...event.extendedProps, dueWarning } } : event;
+  }), [tasks, meetings, filter, viewerId, dueWarnings]);
   const loading = tasksLoading || filter === 'team' && !meetingsLoaded;
   const loadError = taskLoadError || filter === 'team' && meetingLoadError;
   const draftTask = dueProposal ? tasks.find(task => task.id === dueProposal.taskId) : undefined;
@@ -165,6 +177,7 @@ export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, 
       <div className={styles.controlRight}><div className={styles.filters} role="group" aria-label="일정 필터">{filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} className={filter === item.id ? styles.selected : ''} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div><button className={styles.addMeeting} type="button" onClick={openMeeting}>회의 추가</button></div>
     </div>
     <p className={styles.filterDescription}>{filterDescriptions[filter]}</p>
+    {!tasksLoading && !taskLoadError && pendingTaskCount > 0 && <p className={styles.pendingSummary}>확정 전 요청 {pendingTaskCount}건 · 점선 업무 바는 담당자 수락 전입니다.</p>}
     <p className={styles.dragHint}>담당자는 업무 바를 옮기거나 끝을 드래그해 새 마감을 제안할 수 있습니다. 요청자가 승인하면 확정됩니다.</p>
     {actionNotice && <p role="status" className={styles.actionNotice}>{actionNotice}</p>}
     {pendingRequests.length > 0 && <section className={styles.pendingRequests} aria-label="받은 마감 변경 제안">
@@ -176,13 +189,13 @@ export function TaskCalendarPanel({ auth, db, functions, workspaceId, viewerId, 
         {responseError?.taskId === task.id && <p role="alert" className={styles.error}>{responseError.message}</p>}
       </article>)}
     </section>}
-    {loadError && <p role="alert" className={styles.error}>{loadError}</p>}
+    {loadError && <div role="alert" className={styles.error}>{loadError} <button type="button" className={styles.retryButton} onClick={() => { retryTasks?.(); setMeetingsLoaded(false); setMeetingLoadError(''); setMeetingAttempt(attempt => attempt + 1); }}>다시 시도</button></div>}
     {loading && <p role="status" className={styles.loading}>일정을 불러오는 중…</p>}
     {!loading && !loadError && events.length === 0 && <p role="status" className={styles.empty}>선택한 범위에 표시할 일정이 없습니다.</p>}
     <div className={styles.calendarOuter}>
-      <FullCalendar ref={calendarRef} plugins={calendarPlugins} initialView="dayGridMonth" locale={koLocale} timeZone="Asia/Seoul" headerToolbar={false} fixedWeekCount={false} dayMaxEvents={3} moreLinkClick="popover" editable events={events} eventDrop={startDueProposal} eventResize={startDueProposal} datesSet={info => setMonth(koreanDateKey(info.view.calendar.getDate()).slice(0, 7))} eventDidMount={eventTitle} eventClass={info => `${styles.event} ${styles[info.event.extendedProps.kind as 'task' | 'review' | 'meeting']} ${info.event.extendedProps.status === 'REQUESTED' ? styles.pending : ''} ${info.isDraggable || info.isEndResizable ? styles.movable : ''}`} dayCellClass={styles.dayCell} dayHeaderClass={styles.dayHeader} moreLinkClass={styles.moreLink} popoverClass={styles.popover} dayHeaderFormat={{ weekday: 'short' }} />
+      <FullCalendar ref={calendarRef} plugins={calendarPlugins} initialView="dayGridMonth" locale={koLocale} timeZone="Asia/Seoul" headerToolbar={false} fixedWeekCount={false} dayMaxEvents={3} moreLinkClick="popover" editable events={loadError ? [] : events} eventDrop={startDueProposal} eventResize={startDueProposal} datesSet={info => setMonth(koreanDateKey(info.view.calendar.getDate()).slice(0, 7))} eventDidMount={eventTitle} eventClass={info => `${styles.event} ${styles[info.event.extendedProps.kind as 'task' | 'review' | 'meeting']} ${info.event.extendedProps.status === 'REQUESTED' ? styles.pending : ''} ${info.event.extendedProps.dueWarning ? styles.conflict : ''} ${info.isDraggable || info.isEndResizable ? styles.movable : ''}`} dayCellClass={styles.dayCell} dayHeaderClass={styles.dayHeader} moreLinkClass={styles.moreLink} popoverClass={styles.popover} dayHeaderFormat={{ weekday: 'short' }} />
     </div>
-    <div className={styles.legend}><span>확정된 업무</span><span className={styles.pendingKey}>요청 대기 업무</span>{filter !== 'mine' && <span className={styles.reviewKey}>검수 기한</span>}{filter === 'team' && <span className={styles.meetingKey}>회의</span>}</div>
+    <div className={styles.legend}><span>확정된 업무</span><span className={styles.pendingKey}>요청 대기 업무</span><span className={styles.conflictKey}>담당자 마감 겹침</span>{filter !== 'mine' && <span className={styles.reviewKey}>검수 기한</span>}{filter === 'team' && <span className={styles.meetingKey}>회의</span>}</div>
     <dialog ref={dialogRef} className={styles.meetingDialog} aria-labelledby="meeting-title" onCancel={() => setMeetingOpen(false)} onClick={event => { if (event.target === event.currentTarget) setMeetingOpen(false); }}>
       <form onSubmit={submitMeeting}><div className={styles.dialogHeading}><h2 id="meeting-title">회의 추가</h2><button type="button" aria-label="회의 추가 닫기" onClick={() => setMeetingOpen(false)}>×</button></div>
         <div className={styles.dialogBody}><label>회의 제목<input required maxLength={120} minLength={2} value={meetingTitle} onChange={event => setMeetingTitle(event.target.value)} placeholder="회의 제목" /></label><label>시작 날짜·시간<input required type="datetime-local" value={meetingStart} onChange={event => setMeetingStart(event.target.value)} /></label><label>종료 날짜·시간<input required type="datetime-local" value={meetingEnd} onChange={event => setMeetingEnd(event.target.value)} /></label>{meetingError && <p role="alert" className={styles.error}>{meetingError}</p>}</div>

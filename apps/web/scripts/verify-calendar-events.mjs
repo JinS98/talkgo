@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { buildCalendarEvents, canProposeCalendarDue, koreanDateKey, shiftedCalendarDueDate } from '../src/features/tasks/calendarEvents.ts';
+import { buildTaskDueWarnings } from '../src/features/tasks/taskDueWarnings.ts';
 
 const date = value => new Date(value);
 const task = { id: 'task-1', title: '업무', status: 'REQUESTED', assigneeId: 'member', requesterId: 'owner', reviewRequired: false, reviewCycle: 0,
@@ -36,4 +37,22 @@ assert.equal(shiftedCalendarDueDate(task.dueDate, '2026-11-03', '2026-11-02').to
 assert.equal(shiftedCalendarDueDate(task.dueDate, '2026-11-03', '2026-11-03'), null);
 assert.equal(shiftedCalendarDueDate(task.dueDate, '2026-11-04', '2026-11-05'), null, 'Stale calendar end must not change a task.');
 assert.equal(shiftedCalendarDueDate(task.dueDate, 'invalid', '2026-11-05'), null);
-console.log('PASS: Seoul dates, calendar scopes, editable permissions, and reversible due-date shifts.');
+const dueWarnings = buildTaskDueWarnings([
+  { id: 'pending', workspaceId: 'work-a', assigneeId: 'member', status: 'REQUESTED', dueDate: date('2026-11-12T15:30:00.000Z'), estimatedMinutes: 360 },
+  { id: 'accepted', workspaceId: 'work-a', assigneeId: 'member', status: 'ACCEPTED', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: 180 },
+  { id: 'other-workspace', workspaceId: 'work-b', assigneeId: 'member', status: 'ACCEPTED', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: 480 },
+  { id: 'other-person', workspaceId: 'work-a', assigneeId: 'owner', status: 'ACCEPTED', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: 480 },
+  { id: 'done', workspaceId: 'work-a', assigneeId: 'member', status: 'DONE', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: 480 },
+]);
+assert.deepEqual(dueWarnings.get('pending'), { sameDayCount: 2, pendingCount: 1, knownMinutes: 540, missingEstimates: false, overEightHours: true });
+assert.deepEqual(dueWarnings.get('accepted'), dueWarnings.get('pending'));
+assert.equal(dueWarnings.has('other-workspace'), false);
+assert.equal(dueWarnings.has('other-person'), false);
+assert.equal(dueWarnings.has('done'), false);
+const unknownEstimate = buildTaskDueWarnings([
+  { id: 'one', workspaceId: 'work-a', assigneeId: 'member', status: 'REWORK', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: null },
+  { id: 'two', workspaceId: 'work-a', assigneeId: 'member', status: 'IN_PROGRESS', dueDate: date('2026-11-13T00:00:00.000Z'), estimatedMinutes: 60 },
+]);
+assert.equal(unknownEstimate.get('one').missingEstimates, true);
+assert.equal(unknownEstimate.get('one').overEightHours, false);
+console.log('PASS: Seoul dates, calendar scopes, due-date conflicts, editable permissions, and reversible due-date shifts.');

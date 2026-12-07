@@ -6,6 +6,7 @@ import type { TaskRequestAction, TaskStatus } from '@talkgo/contracts/task';
 import { respondTask, taskResponseError } from './taskResponseApi';
 import { formatDate, TaskHistory } from './TaskHistory';
 import type { WorkspaceTask } from './useWorkspaceTasks';
+import type { TaskDueWarning } from './taskDueWarnings';
 import styles from './TaskBoardPanel.module.scss';
 
 type BoardTask = WorkspaceTask;
@@ -17,8 +18,9 @@ function localDateTime(date: Date): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function TaskCard({ task, auth, db, functions, viewerId, memberNames, onNotice, focused, onOpenSource }: {
+export function TaskCard({ task, dueWarning, auth, db, functions, viewerId, memberNames, onNotice, focused, onOpenSource }: {
   task: BoardTask; auth: Auth; db: Firestore; functions: Functions; viewerId: string;
+  dueWarning?: TaskDueWarning;
   memberNames: Record<string, string>; onNotice: (message: string) => void;
   focused: boolean; onOpenSource: (task: BoardTask) => Promise<void>;
 }) {
@@ -84,6 +86,7 @@ export function TaskCard({ task, auth, db, functions, viewerId, memberNames, onN
     <h2>{task.title}</h2>
     {task.description && <p className={styles.description}>{task.description}</p>}
     <div className={styles.meta}><span>등록 {memberNames[task.createdById ?? task.requesterId] ?? '멤버'}</span><span>요청 {memberNames[task.requesterId] ?? '멤버'}</span><span>담당 {memberNames[task.assigneeId] ?? '멤버'}</span>{task.estimatedMinutes && <span>예상 {task.estimatedMinutes}분</span>}{task.reviewRequired && <span>검수 {task.reviewWorkingDays}근무일</span>}</div>
+    {dueWarning && <p className={styles.dueWarning}>마감 겹침 · 같은 담당자 {dueWarning.sameDayCount}건{dueWarning.pendingCount > 0 && ` (요청 대기 ${dueWarning.pendingCount}건)`}{dueWarning.overEightHours && ` · 알려진 예상 작업 ${Math.round(dueWarning.knownMinutes / 60 * 10) / 10}시간(8시간 초과)`}{dueWarning.missingEstimates && <span> · 시간 미입력 업무 포함</span>}</p>}
     <button type="button" className={styles.sourceLink} disabled={sourcePending} onClick={() => void openSource()}>{sourcePending ? '원본 확인 중…' : '원본 대화 보기'}</button>
     {sourceError && <p className={styles.sourceError} role="alert">{sourceError}</p>}
     {task.proposedDueDate && <div className={styles.proposal}><strong>제안된 마감</strong><span>{formatDate(task.proposedDueDate)}</span><small>요청자가 승인하기 전까지 기존 마감일이 유지됩니다.</small></div>}
