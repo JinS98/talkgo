@@ -5,6 +5,7 @@ import type { Timestamp } from 'firebase/firestore';
 import type { MeetupProposalWithVote, MeetupVoteChoice } from '@talkgo/contracts/meetup';
 import type { TaskStatus } from '@talkgo/contracts/task';
 import type { WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
+import { MeetupProposalEditDialog } from '../meetup/MeetupProposalEditDialog';
 import { callWorkspace } from './workspaceApi';
 import styles from './WorkspaceHome.module.scss';
 
@@ -54,13 +55,14 @@ export function MeetupHome({ name, memberCount, channelCount, onOpenProposals, o
   </section>;
 }
 
-export function MeetupProposalsPanel({ auth, functions, workspaceId, onOpenChat }: { auth: Auth; functions: Functions; workspaceId: string; onOpenChat: () => void }) {
+export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, members, onOpenChat }: { auth: Auth; functions: Functions; workspaceId: string; viewerId: string; members: import('../chat/useWorkspaceConversations').WorkspaceMember[]; onOpenChat: () => void }) {
   const [proposals, setProposals] = useState<MeetupProposalWithVote<Timestamp>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pendingId, setPendingId] = useState('');
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<MeetupProposalWithVote<Timestamp> | null>(null);
   const load = useCallback(async () => {
     setError(''); setLoading(true);
     try {
@@ -89,6 +91,19 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, onOpenChat 
     } finally { setPendingId(''); }
   }
 
+  async function cancel(proposal: MeetupProposalWithVote<Timestamp>) {
+    if (pendingId || !window.confirm(proposal.status === 'CONFIRMED' ? '확정된 일정을 취소할까요? 참석자에게 취소 상태가 표시됩니다.' : '이 모임 제안을 취소할까요?')) return;
+    setPendingId(proposal.id); setError(''); setNotice('');
+    try {
+      await callWorkspace(auth, functions, 'cancelMeetupProposal', { workspaceId, proposalId: proposal.id });
+      setNotice(proposal.status === 'CONFIRMED' ? '확정된 모임을 취소했고 이력을 남겼습니다.' : '모임 제안을 취소했습니다.');
+      await load();
+    } catch (cause) {
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+      setError(code === 'functions/permission-denied' ? '제안자만 이 모임을 취소할 수 있습니다.' : '모임을 취소하지 못했습니다. 목록을 새로고침한 뒤 다시 시도해 주세요.');
+    } finally { setPendingId(''); }
+  }
+
   const timeText = (value: Timestamp | null, zone: string) => value
     ? new Intl.DateTimeFormat('ko-KR', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(value.toDate()) : '미정';
 
@@ -104,13 +119,16 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, onOpenChat 
         const locked = proposal.status !== 'OPEN' || deadlinePassed;
         const expired = proposal.status === 'EXPIRED' || (proposal.status === 'OPEN' && deadlinePassed);
         return <article className={styles.proposalCard} key={proposal.id}>
-          <div className={styles.proposalCardHeading}><div><span className={`${styles.proposalStatus} ${proposal.status === 'CONFIRMED' ? styles.confirmed : expired ? styles.expired : ''}`}>{proposal.status === 'CONFIRMED' ? '확정' : expired ? '마감' : proposal.status === 'OPEN' ? '응답 중' : '취소'}</span><h3>{proposal.title}</h3></div><small>응답 기한 {timeText(proposal.responseDeadlineAt, proposal.timeZone)}</small></div>
+          <div className={styles.proposalCardHeading}><div><span className={`${styles.proposalStatus} ${proposal.status === 'CONFIRMED' ? styles.confirmed : expired ? styles.expired : proposal.status === 'CANCELLED' ? styles.cancelled : ''}`}>{proposal.status === 'CONFIRMED' ? '확정' : expired ? '마감' : proposal.status === 'OPEN' ? '응답 중' : '취소'}</span><h3>{proposal.title}</h3></div><small>응답 기한 {timeText(proposal.responseDeadlineAt, proposal.timeZone)}</small></div>
           <p className={styles.proposalSchedule}>{timeText(proposal.startsAt, proposal.timeZone)}{proposal.endsAt ? ` – ${timeText(proposal.endsAt, proposal.timeZone)}` : ''} · {proposal.location ?? '장소 미정'}</p>
           {proposal.description && <p className={styles.proposalDescription}>{proposal.description}</p>}
           <div className={styles.voteSummary} aria-label="투표 현황"><span>찬성 <b>{proposal.voteCounts.yes}</b></span><span>변경 요청 <b>{proposal.voteCounts.changeRequest}</b></span><span>불참 <b>{proposal.voteCounts.decline}</b></span><span>미응답 <b>{unanswered}</b></span><span>총 {proposal.eligibleMemberIds.length}명</span></div>
           <p className={styles.myVote}>내 응답: {proposal.myVote === 'YES' ? '참석 가능' : proposal.myVote === 'CHANGE_REQUEST' ? '일정 변경 요청' : proposal.myVote === 'DECLINE' ? '불참' : '미응답'}</p>
-          {expired ? <p className={styles.myVote}>응답 기한이 지났습니다.</p> : !locked && <><label className={styles.reasonField}>일정 변경 의견 <input value={reasons[proposal.id] ?? ''} onChange={(event) => setReasons((current) => ({ ...current, [proposal.id]: event.target.value }))} maxLength={500} placeholder="선택 입력" /></label><div className={styles.voteActions}><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'YES')}>{pendingId === proposal.id ? '저장 중…' : '참석 가능'}</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'CHANGE_REQUEST')}>일정 변경 요청</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'DECLINE')}>불참</button></div></>}
+          {proposal.history.length > 0 && <details className={styles.proposalHistory}><summary>변경 이력 {proposal.history.length}건</summary><ul>{proposal.history.map((entry) => <li key={entry.id}>{entry.action === 'UPDATED' ? `내용 수정 · ${entry.changedFields.join(', ')}` : entry.action === 'CANCELLED' ? '모임 취소' : '응답 마감'} · v{entry.fromVersion}{entry.toVersion !== entry.fromVersion ? ` → v${entry.toVersion}` : ''}</li>)}</ul></details>}
+          {proposal.createdById === viewerId && <div className={styles.ownerActions}>{proposal.status === 'OPEN' && !deadlinePassed && <button type="button" disabled={Boolean(pendingId)} onClick={() => setEditing(proposal)}>제안 수정</button>}{(proposal.status === 'OPEN' || proposal.status === 'CONFIRMED') && <button type="button" disabled={Boolean(pendingId)} onClick={() => void cancel(proposal)}>{pendingId === proposal.id ? '취소 중…' : proposal.status === 'CONFIRMED' ? '확정 모임 취소' : '제안 취소'}</button>}</div>}
+          {expired ? <p className={styles.myVote}>응답 기한이 지났습니다. 새 일정을 원하면 제안자에게 다시 제안해 달라고 요청하세요.</p> : !locked && <><label className={styles.reasonField}>일정 변경 의견 <input value={reasons[proposal.id] ?? ''} onChange={(event) => setReasons((current) => ({ ...current, [proposal.id]: event.target.value }))} maxLength={500} placeholder="선택 입력" /></label><div className={styles.voteActions}><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'YES')}>{pendingId === proposal.id ? '저장 중…' : '참석 가능'}</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'CHANGE_REQUEST')}>일정 변경 요청</button><button type="button" disabled={Boolean(pendingId)} onClick={() => void respond(proposal, 'DECLINE')}>불참</button></div></>}
         </article>;
       })}</div>}
+    {editing && <MeetupProposalEditDialog auth={auth} functions={functions} workspaceId={workspaceId} viewerId={viewerId} members={members} proposal={editing} onClose={() => setEditing(null)} onUpdated={(message) => { setEditing(null); setNotice(message); void load(); }} />}
   </section>;
 }

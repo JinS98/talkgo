@@ -9,7 +9,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import nodemailer from 'nodemailer';
 import { createTaskRecord } from './taskModel.js';
 import { createMeetingRecord } from './meetingModel.js';
-import { createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords, respondMeetupProposal as respondMeetupProposalRecord } from './meetupModel.js';
+import { cancelMeetupProposal as cancelMeetupProposalRecord, closeExpiredMeetupProposals, createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords, respondMeetupProposal as respondMeetupProposalRecord, updateMeetupProposal as updateMeetupProposalRecord } from './meetupModel.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -78,6 +78,21 @@ export const listMeetupProposals = onCall({ region, enforceAppCheck }, async (re
 export const respondMeetupProposal = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return respondMeetupProposalRecord(db, user.uid, request.data);
+});
+
+export const updateMeetupProposal = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return updateMeetupProposalRecord(db, user.uid, request.data);
+});
+
+export const cancelMeetupProposal = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return cancelMeetupProposalRecord(db, user.uid, request.data);
+});
+
+export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {
+  const result = await closeExpiredMeetupProposals(db);
+  if (result.expired || result.hasMore) logger.info('Meetup proposal expiry sweep', result);
 });
 
 export const respondTask = onCall({ region, enforceAppCheck }, async (request) => {

@@ -1,5 +1,5 @@
 import { type Firestore, type Transaction, Timestamp } from 'firebase-admin/firestore';
-import type { CreateMeetupProposalRequest, MeetupProposalRecord, MeetupVoteChoice, MeetupVoteRecord } from '@talkgo/contracts/meetup';
+import type { CancelMeetupProposalRequest, CreateMeetupProposalRequest, MeetupProposalHistoryRecord, MeetupProposalRecord, MeetupVoteChoice, MeetupVoteRecord, UpdateMeetupProposalRequest } from '@talkgo/contracts/meetup';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireMeetupWorkspace } from './workspaceType.js';
 
@@ -124,7 +124,7 @@ export async function createMeetupProposal(db: Firestore, creatorId: string, val
   return { proposalId: proposalRef.id };
 }
 
-export async function listMeetupProposals(db: Firestore, requesterId: string, value: unknown): Promise<{ proposals: (MeetupProposalRecord<Timestamp> & { id: string; myVote: MeetupVoteChoice | null })[] }> {
+export async function listMeetupProposals(db: Firestore, requesterId: string, value: unknown): Promise<{ proposals: (MeetupProposalRecord<Timestamp> & { id: string; myVote: MeetupVoteChoice | null; history: MeetupProposalHistoryRecord<Timestamp>[] })[] }> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1
     || typeof (value as Record<string, unknown>).workspaceId !== 'string' || !idPattern.test((value as Record<string, unknown>).workspaceId as string)) {
     throw new HttpsError('invalid-argument', '모임 공간을 확인해 주세요.');
@@ -137,12 +137,16 @@ export async function listMeetupProposals(db: Firestore, requesterId: string, va
     .where('eligibleMemberIds', 'array-contains', requesterId).orderBy('updatedAt', 'desc').limit(50).get();
   const proposals = await Promise.all(result.docs.map(async (item) => {
     const proposal = item.data() as MeetupProposalRecord<Timestamp>;
-    const vote = await item.ref.collection('votes').doc(`${proposal.version}_${requesterId}`).get();
+    const [vote, history] = await Promise.all([
+      item.ref.collection('votes').doc(`${proposal.version}_${requesterId}`).get(),
+      item.ref.collection('history').orderBy('createdAt', 'desc').limit(5).get(),
+    ]);
     const choice = vote.get('choice');
     return {
       ...proposal,
       id: item.id,
       myVote: choice === 'YES' || choice === 'CHANGE_REQUEST' || choice === 'DECLINE' ? choice : null,
+      history: history.docs.map((entry) => ({ ...entry.data() as Omit<MeetupProposalHistoryRecord<Timestamp>, 'id'>, id: entry.id })),
     };
   }));
   return { proposals };
@@ -187,7 +191,9 @@ export async function respondMeetupProposal(db: Firestore, requesterId: string, 
     const eventRef = db.doc(`meetupEvents/p_${input.proposalId}`);
     const eventSnapshot = await transaction.get(eventRef);
     if (proposal.responseDeadlineAt.toMillis() <= now.toMillis()) {
+      const historyRef = proposalRef.collection('history').doc();
       transaction.update(proposalRef, { status: 'EXPIRED', updatedAt: now });
+      transaction.create(historyRef, { action: 'EXPIRED', actorId: requesterId, fromVersion: proposal.version, toVersion: proposal.version, changedFields: [], createdAt: now });
       return { proposalId: String(input.proposalId), status: 'EXPIRED', confirmed: false, scheduleRequired: false, voteCounts: proposal.voteCounts };
     }
 
@@ -225,4 +231,119 @@ export async function respondMeetupProposal(db: Firestore, requesterId: string, 
     }
     return { proposalId: String(input.proposalId), status: confirmed ? 'CONFIRMED' : 'OPEN', confirmed, scheduleRequired, voteCounts: counts };
   });
+}
+
+export async function updateMeetupProposal(db: Firestore, requesterId: string, value: unknown): Promise<{ proposalId: string; version: number; changed: boolean; status: 'OPEN' | 'EXPIRED' }> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpsError('invalid-argument', '수정할 제안 정보를 확인해 주세요.');
+  const input = value as Record<string, unknown>;
+  const allowed = ['workspaceId', 'proposalId', 'title', 'attendeeIds', 'startsAt', 'endsAt', 'timeZone', 'location', 'description', 'responseDeadlineAt'];
+  if (Object.keys(input).some((key) => !allowed.includes(key)) || allowed.some((key) => !(key in input))
+    || typeof input.workspaceId !== 'string' || !idPattern.test(input.workspaceId)
+    || typeof input.proposalId !== 'string' || !idPattern.test(input.proposalId)) throw new HttpsError('invalid-argument', '수정할 제안 정보를 확인해 주세요.');
+  const next = validateRequest({
+    workspaceId: input.workspaceId, title: input.title, attendeeIds: input.attendeeIds,
+    startsAt: input.startsAt, endsAt: input.endsAt, timeZone: input.timeZone,
+    location: input.location, description: input.description, responseDeadlineAt: input.responseDeadlineAt,
+  });
+  const nowMs = Date.now();
+  const deadline = parseIso(next.responseDeadlineAt, '응답 기한');
+  if (deadline <= nowMs || deadline > nowMs + maxProposalDays * 86_400_000) throw new HttpsError('invalid-argument', '응답 기한은 지금부터 30일 이내로 정해 주세요.');
+  const starts = next.startsAt === null ? null : parseIso(next.startsAt, '시작');
+  const ends = next.endsAt === null ? null : parseIso(next.endsAt, '종료');
+  if (starts !== null && ends !== null && (starts <= nowMs || ends <= starts || ends - starts > 24 * 60 * 60 * 1000)) throw new HttpsError('invalid-argument', '미래의 시작 시각과 24시간 이내 종료 시각을 확인해 주세요.');
+  const attendeeIds = [...new Set([...next.attendeeIds, requesterId])];
+  if (attendeeIds.length > maxAttendees) throw new HttpsError('invalid-argument', `제안자를 포함해 참석 대상은 최대 ${maxAttendees}명입니다.`);
+
+  const proposalRef = db.doc(`meetupProposals/${input.proposalId}`);
+  const workspaceRef = db.doc(`workspaces/${input.workspaceId}`);
+  const creatorRef = db.doc(`workspaces/${input.workspaceId}/members/${requesterId}`);
+  const historyRef = proposalRef.collection('history').doc();
+  const now = Timestamp.now();
+  return db.runTransaction(async (transaction) => {
+    const workspace = await transaction.get(workspaceRef);
+    requireMeetupWorkspace(workspace);
+    const [creator, proposalSnapshot] = await Promise.all([transaction.get(creatorRef), transaction.get(proposalRef)]);
+    if (!creator.exists) throw new HttpsError('permission-denied', '현재 모임 공간 멤버만 제안을 수정할 수 있습니다.');
+    if (!proposalSnapshot.exists || proposalSnapshot.get('workspaceId') !== input.workspaceId) throw new HttpsError('not-found', '모임 제안을 찾을 수 없습니다.');
+    const proposal = proposalSnapshot.data() as MeetupProposalRecord<Timestamp>;
+    if (proposal.createdById !== requesterId) throw new HttpsError('permission-denied', '제안자만 내용을 수정할 수 있습니다.');
+    if (proposal.status !== 'OPEN') throw new HttpsError('failed-precondition', '응답 중인 제안만 수정할 수 있습니다. 확정된 모임은 변경 제안을 만들어 주세요.');
+    if (proposal.responseDeadlineAt.toMillis() <= now.toMillis()) {
+      transaction.update(proposalRef, { status: 'EXPIRED', updatedAt: now });
+      transaction.create(historyRef, { action: 'EXPIRED', actorId: requesterId, fromVersion: proposal.version, toVersion: proposal.version, changedFields: [], createdAt: now });
+      return { proposalId: String(input.proposalId), version: proposal.version, changed: false, status: 'EXPIRED' };
+    }
+    const attendeeRefs = attendeeIds.map((uid) => db.doc(`workspaces/${input.workspaceId}/members/${uid}`));
+    const attendeeSnapshots = await Promise.all(attendeeRefs.map((ref) => transaction.get(ref)));
+    if (attendeeSnapshots.some((item) => !item.exists)) throw new HttpsError('permission-denied', '참석자는 모두 이 모임 공간의 멤버여야 합니다.');
+    const nextStarts = starts === null ? null : Timestamp.fromMillis(starts);
+    const nextEnds = ends === null ? null : Timestamp.fromMillis(ends);
+    const changedFields: string[] = [];
+    if (proposal.title !== next.title) changedFields.push('title');
+    if (proposal.eligibleMemberIds.length !== attendeeIds.length || proposal.eligibleMemberIds.some((uid) => !attendeeIds.includes(uid))) changedFields.push('attendees');
+    if ((proposal.startsAt?.toMillis() ?? null) !== (nextStarts?.toMillis() ?? null)) changedFields.push('schedule');
+    if ((proposal.endsAt?.toMillis() ?? null) !== (nextEnds?.toMillis() ?? null)) changedFields.push('schedule');
+    if (proposal.timeZone !== next.timeZone) changedFields.push('timeZone');
+    if (proposal.location !== next.location) changedFields.push('location');
+    if (proposal.description !== next.description) changedFields.push('description');
+    if (proposal.responseDeadlineAt.toMillis() !== deadline) changedFields.push('responseDeadlineAt');
+    const uniqueChanges = [...new Set(changedFields)];
+    if (!uniqueChanges.length) return { proposalId: String(input.proposalId), version: proposal.version, changed: false, status: 'OPEN' };
+    transaction.update(proposalRef, {
+      title: next.title, eligibleMemberIds: attendeeIds, startsAt: nextStarts, endsAt: nextEnds,
+      timeZone: next.timeZone, location: next.location, description: next.description,
+      responseDeadlineAt: Timestamp.fromMillis(deadline), version: proposal.version + 1,
+      voteCounts: { yes: 0, changeRequest: 0, decline: 0 }, updatedAt: now,
+    });
+    transaction.create(historyRef, { action: 'UPDATED', actorId: requesterId, fromVersion: proposal.version, toVersion: proposal.version + 1, changedFields: uniqueChanges, createdAt: now });
+    return { proposalId: String(input.proposalId), version: proposal.version + 1, changed: true, status: 'OPEN' };
+  });
+}
+
+export async function cancelMeetupProposal(db: Firestore, requesterId: string, value: unknown): Promise<{ proposalId: string; status: 'CANCELLED' | 'EXPIRED' }> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2
+    || typeof (value as Record<string, unknown>).workspaceId !== 'string' || !idPattern.test((value as Record<string, unknown>).workspaceId as string)
+    || typeof (value as Record<string, unknown>).proposalId !== 'string' || !idPattern.test((value as Record<string, unknown>).proposalId as string)) {
+    throw new HttpsError('invalid-argument', '취소할 제안을 확인해 주세요.');
+  }
+  const { workspaceId, proposalId } = value as CancelMeetupProposalRequest;
+  const workspaceRef = db.doc(`workspaces/${workspaceId}`);
+  const proposalRef = db.doc(`meetupProposals/${proposalId}`);
+  const creatorRef = db.doc(`workspaces/${workspaceId}/members/${requesterId}`);
+  const eventRef = db.doc(`meetupEvents/p_${proposalId}`);
+  const historyRef = proposalRef.collection('history').doc();
+  const now = Timestamp.now();
+  return db.runTransaction(async (transaction) => {
+    const workspace = await transaction.get(workspaceRef);
+    requireMeetupWorkspace(workspace);
+    const [creator, proposalSnapshot] = await Promise.all([transaction.get(creatorRef), transaction.get(proposalRef)]);
+    if (!creator.exists) throw new HttpsError('permission-denied', '현재 모임 공간 멤버만 모임을 취소할 수 있습니다.');
+    if (!proposalSnapshot.exists || proposalSnapshot.get('workspaceId') !== workspaceId) throw new HttpsError('not-found', '모임 제안을 찾을 수 없습니다.');
+    const proposal = proposalSnapshot.data() as MeetupProposalRecord<Timestamp>;
+    if (proposal.createdById !== requesterId) throw new HttpsError('permission-denied', '제안자만 모임을 취소할 수 있습니다.');
+    if (proposal.status === 'CANCELLED' || proposal.status === 'EXPIRED') throw new HttpsError('failed-precondition', '이미 종료된 제안입니다.');
+    const eventSnapshot = proposal.status === 'CONFIRMED' ? await transaction.get(eventRef) : null;
+    if (proposal.status === 'CONFIRMED' && !eventSnapshot?.exists) throw new HttpsError('failed-precondition', '확정 일정을 찾을 수 없습니다.');
+    if (eventSnapshot?.exists) transaction.update(eventRef, { status: 'CANCELLED', updatedAt: now, cancelledAt: now, cancelledById: requesterId });
+    transaction.update(proposalRef, { status: 'CANCELLED', updatedAt: now });
+    transaction.create(historyRef, { action: 'CANCELLED', actorId: requesterId, fromVersion: proposal.version, toVersion: proposal.version, changedFields: [], createdAt: now });
+    return { proposalId, status: 'CANCELLED' };
+  });
+}
+
+export async function closeExpiredMeetupProposals(db: Firestore): Promise<{ expired: number; hasMore: boolean }> {
+  const now = Timestamp.now();
+  const expired = await db.collection('meetupProposals').where('status', '==', 'OPEN')
+    .where('responseDeadlineAt', '<=', now).orderBy('responseDeadlineAt', 'asc').limit(100).get();
+  let count = 0;
+  await Promise.all(expired.docs.map((item) => db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(item.ref);
+    if (!snapshot.exists || snapshot.get('status') !== 'OPEN' || snapshot.get('responseDeadlineAt').toMillis() > now.toMillis()) return;
+    const proposal = snapshot.data() as MeetupProposalRecord<Timestamp>;
+    const historyRef = item.ref.collection('history').doc();
+    transaction.update(item.ref, { status: 'EXPIRED', updatedAt: now });
+    transaction.create(historyRef, { action: 'EXPIRED', actorId: 'system', fromVersion: proposal.version, toVersion: proposal.version, changedFields: [], createdAt: now });
+    count += 1;
+  })));
+  return { expired: count, hasMore: expired.size === 100 };
 }

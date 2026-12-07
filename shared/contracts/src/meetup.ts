@@ -1,7 +1,6 @@
 export type MeetupProposalStatus = 'OPEN' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED';
 export type MeetupVoteChoice = 'YES' | 'CHANGE_REQUEST' | 'DECLINE';
 export type MeetupEventStatus = 'CONFIRMED' | 'CANCELLED';
-
 export interface CreateMeetupProposalRequest {
   workspaceId: string;
   title: string;
@@ -21,6 +20,32 @@ export interface RespondMeetupProposalRequest {
   proposalVersion: number;
   choice: MeetupVoteChoice;
   reason?: string;
+}
+
+export interface UpdateMeetupProposalRequest {
+  workspaceId: string;
+  proposalId: string;
+  title: string;
+  attendeeIds: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  timeZone: string;
+  location: string | null;
+  description: string | null;
+  responseDeadlineAt: string;
+}
+
+export interface CancelMeetupProposalRequest { workspaceId: string; proposalId: string }
+export type MeetupProposalHistoryAction = 'UPDATED' | 'CANCELLED' | 'EXPIRED';
+
+export interface MeetupProposalHistoryRecord<TimestampValue> {
+  id: string;
+  action: MeetupProposalHistoryAction;
+  actorId: string;
+  fromVersion: number;
+  toVersion: number;
+  changedFields: string[];
+  createdAt: TimestampValue;
 }
 
 export interface MeetupVoteCounts {
@@ -59,6 +84,7 @@ export interface MeetupVoteRecord<TimestampValue> {
 export interface MeetupProposalWithVote<TimestampValue> extends MeetupProposalRecord<TimestampValue> {
   id: string;
   myVote: MeetupVoteChoice | null;
+  history: MeetupProposalHistoryRecord<TimestampValue>[];
 }
 
 export interface MeetupEventRecord<TimestampValue> {
@@ -74,6 +100,8 @@ export interface MeetupEventRecord<TimestampValue> {
   status: MeetupEventStatus;
   createdAt: TimestampValue;
   updatedAt: TimestampValue;
+  cancelledAt?: TimestampValue;
+  cancelledById?: string;
   seriesId?: string;
   occurrenceNumber?: number;
 }
