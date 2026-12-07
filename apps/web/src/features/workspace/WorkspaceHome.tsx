@@ -6,6 +6,7 @@ import type { MeetupEventWithAttendance, MeetupOccurrenceAttendance, MeetupPropo
 import type { TaskStatus } from '@talkgo/contracts/task';
 import type { WorkspaceTaskState } from '../tasks/useWorkspaceTasks';
 import { MeetupProposalEditDialog } from '../meetup/MeetupProposalEditDialog';
+import { MeetupOriginSettings } from '../meetup/MeetupOriginSettings';
 import { callWorkspace } from './workspaceApi';
 import styles from './WorkspaceHome.module.scss';
 
@@ -136,6 +137,7 @@ export function MeetupProposalsPanel({ auth, functions, workspaceId, viewerId, m
 
   return <section className={styles.home} aria-labelledby="proposals-title">
     <div className={styles.heading}><p className={styles.eyebrow}>MEETUP</p><h1 id="proposals-title">모임 제안 목록</h1><p>참여할 모임을 한곳에서 확인하는 화면입니다.</p></div>
+    <MeetupOriginSettings auth={auth} functions={functions} />
     {error && <div className={styles.error} role="alert"><span>{error}</span><button type="button" onClick={() => void load()}>다시 시도</button></div>}
     {notice && <p className={styles.proposalNotice} role="status">{notice}</p>}
     <div className={styles.proposalHeading}><h2>참석 요청</h2><button type="button" onClick={() => void load()} disabled={loading}>{loading ? '불러오는 중…' : '새로고침'}</button></div>

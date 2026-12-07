@@ -2,6 +2,15 @@ export type MeetupProposalStatus = 'OPEN' | 'CONFIRMED' | 'EXPIRED' | 'CANCELLED
 export type MeetupVoteChoice = 'YES' | 'CHANGE_REQUEST' | 'DECLINE';
 export type MeetupEventStatus = 'CONFIRMED' | 'CANCELLED';
 export type MeetupOccurrenceAttendance = 'ATTENDING' | 'NOT_ATTENDING';
+export type MeetupTransportMode = 'WALK' | 'TRANSIT' | 'CAR' | 'TAXI' | 'OTHER';
+
+export interface MeetupOriginPreferences<TimestampValue> {
+  originArea: string | null;
+  transportMode: MeetupTransportMode;
+  dayOfOriginArea: string | null;
+  dayOfTransportMode: MeetupTransportMode | null;
+  updatedAt: TimestampValue | null;
+}
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
 export interface MeetupRecurrenceRequest {

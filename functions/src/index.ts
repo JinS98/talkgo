@@ -12,6 +12,7 @@ import { createMeetingRecord } from './meetingModel.js';
 import { cancelMeetupProposal as cancelMeetupProposalRecord, closeExpiredMeetupProposals, createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords, respondMeetupProposal as respondMeetupProposalRecord, updateMeetupProposal as updateMeetupProposalRecord } from './meetupModel.js';
 import { generateMeetupSeriesOccurrences } from './meetupRecurrence.js';
 import { listMeetupEvents as listMeetupEventRecords, respondMeetupEvent as respondToMeetupEvent } from './meetupEvents.js';
+import { getMeetupOriginPreferences, updateMeetupOriginPreferences } from './meetupPreferences.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -100,6 +101,17 @@ export const listMeetupEvents = onCall({ region, enforceAppCheck }, async (reque
 export const respondMeetupEvent = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return respondToMeetupEvent(db, user.uid, request.data);
+});
+
+export const getMyMeetupOriginPreferences = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  if (request.data && Object.keys(request.data).length !== 0) throw new HttpsError('invalid-argument', '개인 출발 지역 설정 요청을 확인해 주세요.');
+  return getMeetupOriginPreferences(db, user.uid);
+});
+
+export const updateMyMeetupOriginPreferences = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return updateMeetupOriginPreferences(db, user.uid, request.data);
 });
 
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {

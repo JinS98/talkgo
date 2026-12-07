@@ -170,6 +170,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 출발 지역은 callable functions 경유로 본인 계정 설정에만 저장한다.
+    match /meetupPrivatePreferences/{userId} {
+      allow read, write: if false;
+    }
+
     match /notifications/{notificationId} {
       allow get, list: if signedIn() && resource.data.recipientId == request.auth.uid && isMember(resource.data.workspaceId);
       allow write: if false;
