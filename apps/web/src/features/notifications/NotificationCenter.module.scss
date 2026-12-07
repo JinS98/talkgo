@@ -8,6 +8,11 @@
 .heading { display:flex; align-items:center; justify-content:space-between; padding:15px 17px; border-bottom:1px solid var(--line); }
 .heading strong { font-size:14px; }
 .heading small { color:var(--muted); font-size:11px; }
+.pushSettings { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; padding:12px 16px; border-bottom:1px solid var(--line); color:var(--muted); font-size:11px; }
+.pushSettings > button { grid-column:1 / -1; min-height:32px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--accent); cursor:pointer; font:inherit; font-weight:700; }
+.pushSettings label { display:flex; align-items:center; gap:5px; }
+.pushSettings input { accent-color:var(--accent); }
+.pushSettings > small { grid-column:1 / -1; }
 .list { margin:0; padding:0; overflow-y:auto; list-style:none; }
 .list li + li { border-top:1px solid var(--line); }
 .item { display:flex; flex-direction:column; width:100%; gap:5px; padding:12px 17px; border:0; background:var(--surface); color:var(--ink); cursor:pointer; font:inherit; font-size:12px; line-height:1.45; text-align:left; }

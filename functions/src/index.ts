@@ -6,6 +6,7 @@ import { logger } from 'firebase-functions';
 import { defineSecret } from 'firebase-functions/params';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import nodemailer from 'nodemailer';
 import { createTaskRecord } from './taskModel.js';
 import { createMeetingRecord } from './meetingModel.js';
@@ -22,6 +23,7 @@ import { markReviewNotificationRead, sendReviewReminders } from './reviewNotific
 import { localTaskCandidates, openAiTaskCandidates, suggestTaskFromMessage } from './taskSuggestions.js';
 import { openDirectMessage } from './directMessages.js';
 import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
+import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
 
 initializeApp();
 const db = getFirestore();
@@ -177,6 +179,27 @@ export const markNotificationRead = onCall({ region, enforceAppCheck }, async (r
   }
   await markReviewNotificationRead(db, user.uid, request.data.notificationId);
   return { notificationId: request.data.notificationId };
+});
+
+export const saveNotificationPreferences = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return updatePushSettings(db, user.uid, request.data);
+});
+
+export const registerPushSubscription = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return registerPushToken(db, user.uid, request.data);
+});
+
+export const removePushSubscription = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return removePushToken(db, user.uid, request.data);
+});
+
+export const deliverNotificationPush = onDocumentCreated({ document: 'notifications/{notificationId}', region, retry: true }, async (event) => {
+  if (!event.data) return;
+  const result = await sendPushForNotice(db, event.params.notificationId, event.data.data());
+  if (result !== 'skipped') logger.info('Notification push delivery', { notificationId: event.params.notificationId, result });
 });
 
 export const suggestTask = onCall({ region, enforceAppCheck, secrets: [taskAiKey], timeoutSeconds: 30 }, async (request) => {
