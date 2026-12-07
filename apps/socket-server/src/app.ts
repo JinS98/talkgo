@@ -341,7 +341,7 @@ export function createSocketApp({ allowedOrigins, services }: SocketAppOptions) 
         }
         if (result.status === 'rate_limited') {
           const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
-          if (typeof ack === 'function') ack(failure('RATE_LIMITED', `1분에 최대 60개까지 보낼 수 있습니다. ${seconds}초 후 다시 시도해 주세요.`));
+          if (typeof ack === 'function') ack(failure('RATE_LIMITED', `메시지 전송 한도에 도달했습니다. ${seconds}초 후 다시 시도해 주세요.`));
           return;
         }
         if (typeof ack === 'function') ack({ ok: true, data: { messageId: result.message.messageId } });

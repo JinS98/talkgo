@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type Firestore, Timestamp } from 'firebase-admin/firestore';
 import type { MeetupOriginPreferences, MeetupPlaceRecommendationResult, MeetupPlaceSuggestion, MeetupProposalRecord, MeetupTransportMode } from '@talkgo/contracts/meetup';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -11,6 +12,8 @@ const maxMonthlyRouteCalls = 300;
 const maxDailyRouteCalls = 30;
 const maxMonthlyEstimatedCostWon = 3000;
 const maxDailyEstimatedCostWon = 350;
+const maxUserDailyRouteCalls = 20;
+const maxWorkspaceDailyRouteCalls = 60;
 
 interface Coordinate { x: number; y: number }
 interface Origin extends Coordinate { mode: MeetupTransportMode }
@@ -78,24 +81,37 @@ function estimateMinutes(origin: Coordinate, destination: Coordinate, mode: Meet
   return Math.max(1, Math.round(distance(origin, destination) / speedKph * 60));
 }
 
-async function reserveProviderUsage(db: Firestore, routeCalls: number, estimatedCostWon: number, now: Date): Promise<void> {
+async function reserveProviderUsage(db: Firestore, requesterId: string, workspaceId: string, routeCalls: number, estimatedCostWon: number, now: Date): Promise<void> {
   const seoulNow = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   const dateKey = seoulNow.toISOString().slice(0, 10).replaceAll('-', '');
   const monthKey = dateKey.slice(0, 6);
   const monthRef = db.doc(`meetupProviderUsage/${monthKey}`);
   const dayRef = db.doc(`meetupProviderUsage/${dateKey}`);
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const userDayRef = db.doc(`usageCounters/${dateKey}_meetup_user_${hash(requesterId)}`);
+  const workspaceDayRef = db.doc(`usageCounters/${dateKey}_meetup_workspace_${hash(workspaceId)}`);
   await db.runTransaction(async (transaction) => {
-    const [monthSnapshot, daySnapshot] = await Promise.all([transaction.get(monthRef), transaction.get(dayRef)]);
+    const [monthSnapshot, daySnapshot, userDay, workspaceDay] = await Promise.all([
+      transaction.get(monthRef), transaction.get(dayRef), transaction.get(userDayRef), transaction.get(workspaceDayRef),
+    ]);
     const monthCalls = Number(monthSnapshot.get('routeCalls') ?? 0);
     const monthCost = Number(monthSnapshot.get('estimatedCostWon') ?? 0);
     const dayCalls = Number(daySnapshot.get('routeCalls') ?? 0);
     const dayCost = Number(daySnapshot.get('estimatedCostWon') ?? 0);
+    const userCalls = Number(userDay.get('routeCalls') ?? 0);
+    const userCost = Number(userDay.get('estimatedCostWon') ?? 0);
+    const workspaceCalls = Number(workspaceDay.get('routeCalls') ?? 0);
+    const workspaceCost = Number(workspaceDay.get('estimatedCostWon') ?? 0);
     if (monthCalls + routeCalls > maxMonthlyRouteCalls || monthCost + estimatedCostWon > maxMonthlyEstimatedCostWon
-      || dayCalls + routeCalls > maxDailyRouteCalls || dayCost + estimatedCostWon > maxDailyEstimatedCostWon) {
+      || dayCalls + routeCalls > maxDailyRouteCalls || dayCost + estimatedCostWon > maxDailyEstimatedCostWon
+      || userCalls + routeCalls > maxUserDailyRouteCalls || userCost + estimatedCostWon > 700
+      || workspaceCalls + routeCalls > maxWorkspaceDailyRouteCalls || workspaceCost + estimatedCostWon > 1200) {
       throw new HttpsError('resource-exhausted', '이번 달 장소 추천 API 사용 한도에 도달했습니다. 모임 장소를 직접 입력해 주세요.');
     }
     transaction.set(monthRef, { routeCalls: monthCalls + routeCalls, estimatedCostWon: monthCost + estimatedCostWon, updatedAt: Timestamp.fromDate(now) }, { merge: true });
     transaction.set(dayRef, { routeCalls: dayCalls + routeCalls, estimatedCostWon: Number(daySnapshot.get('estimatedCostWon') ?? 0) + estimatedCostWon, updatedAt: Timestamp.fromDate(now) }, { merge: true });
+    transaction.set(userDayRef, { userId: requesterId, day: dateKey, routeCalls: userCalls + routeCalls, estimatedCostWon: userCost + estimatedCostWon, updatedAt: Timestamp.fromDate(now) }, { merge: true });
+    transaction.set(workspaceDayRef, { workspaceId, day: dateKey, routeCalls: workspaceCalls + routeCalls, estimatedCostWon: workspaceCost + estimatedCostWon, updatedAt: Timestamp.fromDate(now) }, { merge: true });
   });
 }
 
@@ -137,7 +153,7 @@ export async function recommendMeetupLocations(db: Firestore, requesterId: strin
   const routeCallsReserved = eligibleOrigins.filter(({ mode }) => mode === 'TRANSIT').length * maxCandidates;
   const categories = purposeCategories(`${proposal.title} ${proposal.description ?? ''}`);
   const estimatedCostWon = eligibleOrigins.length * 2 + categories.length * 2 + routeCallsReserved * 10;
-  await reserveProviderUsage(db, routeCallsReserved, estimatedCostWon, new Date());
+  await reserveProviderUsage(db, requesterId, input.workspaceId, routeCallsReserved, estimatedCostWon, new Date());
 
   const geocoded = await Promise.all(eligibleOrigins.map(async (item) => {
     try { return { ...item, point: await searchOrigin(item.area, apiKey) }; }

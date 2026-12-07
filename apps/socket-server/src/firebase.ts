@@ -14,6 +14,8 @@ const rejectedTokenCodes = new Set([
   'auth/user-not-found',
 ]);
 export const messagesPerMinute = 60;
+const messagesPerWorkspaceMinute = 600;
+const messagesPerGlobalMinute = 5000;
 const minuteMs = 60_000;
 
 export function createFirebaseSocketServices(projectId: string): SocketServices & { close(): Promise<void> } {
@@ -115,6 +117,9 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
       const memberRef = db.doc(`workspaces/${message.workspaceId}/members/${uid}`);
       const roomRef = db.doc(`${message.kind === 'channel' ? 'channels' : 'dmRooms'}/${message.roomId}`);
       const quotaRef = db.doc(`chatRateLimits/${uid}`);
+      const windowKey = Math.floor(Date.now() / minuteMs) * minuteMs;
+      const workspaceQuotaRef = db.doc(`chatWorkspaceRateLimits/${createHash('sha256').update(message.workspaceId).digest('hex')}_${windowKey}`);
+      const globalQuotaRef = db.doc(`chatGlobalRateLimits/${windowKey}`);
 
       return db.runTransaction(async (transaction): Promise<SaveMessageResult> => {
         const member = await transaction.get(memberRef);
@@ -151,14 +156,20 @@ export function createFirebaseSocketServices(projectId: string): SocketServices 
         }
 
         const now = Date.now();
-        const windowStart = Math.floor(now / minuteMs) * minuteMs;
-        const quota = await transaction.get(quotaRef);
+        const windowStart = windowKey;
+        const [quota, workspaceQuota, globalQuota] = await Promise.all([
+          transaction.get(quotaRef), transaction.get(workspaceQuotaRef), transaction.get(globalQuotaRef),
+        ]);
         const count = quota.get('windowStart') === windowStart ? quota.get('count') : 0;
-        if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw new Error('메시지 전송 한도를 확인할 수 없습니다.');
-        if (count >= messagesPerMinute) return { status: 'rate_limited', retryAfterMs: windowStart + minuteMs - now };
+        const workspaceCount = workspaceQuota.get('windowStart') === windowStart ? workspaceQuota.get('count') : 0;
+        const globalCount = globalQuota.get('windowStart') === windowStart ? globalQuota.get('count') : 0;
+        if ([count, workspaceCount, globalCount].some((value) => typeof value !== 'number' || !Number.isInteger(value) || value < 0)) throw new Error('메시지 전송 한도를 확인할 수 없습니다.');
+        if (count >= messagesPerMinute || workspaceCount >= messagesPerWorkspaceMinute || globalCount >= messagesPerGlobalMinute) return { status: 'rate_limited', retryAfterMs: windowStart + minuteMs - now };
 
         const createdAt = Timestamp.now();
         transaction.set(quotaRef, { windowStart, count: count + 1 });
+        transaction.set(workspaceQuotaRef, { windowStart, count: workspaceCount + 1, workspaceId: message.workspaceId });
+        transaction.set(globalQuotaRef, { windowStart, count: globalCount + 1 });
         transaction.create(messageRef, {
           workspaceId: message.workspaceId,
           sourceType: message.kind,

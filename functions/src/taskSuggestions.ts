@@ -5,6 +5,8 @@ import { requireWorkWorkspace } from './workspaceType.js';
 
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const dailyLimit = 10;
+const workspaceDailyLimit = 50;
+const globalDailyLimit = 200;
 const cacheLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 const leaseMs = 30 * 1000;
 
@@ -69,6 +71,9 @@ export async function suggestTaskFromMessage(db: Firestore, requesterId: string,
   const cacheRef = db.doc(`aiTitleSuggestions/${cacheId}`);
   const day = new Date().toISOString().slice(0, 10);
   const usageRef = db.doc(`aiUsage/${requesterId}_${day}`);
+  const scopeKey = (scope: string) => createHash('sha256').update(scope).digest('hex');
+  const workspaceUsageRef = db.doc(`usageCounters/${day}_ai_workspace_${scopeKey(workspaceId)}`);
+  const globalUsageRef = db.doc(`usageCounters/${day}_ai_global`);
   const leaseId = randomUUID();
   const cached = await db.runTransaction(async (transaction) => {
     const cache = await transaction.get(cacheRef);
@@ -77,10 +82,18 @@ export async function suggestTaskFromMessage(db: Firestore, requesterId: string,
       if (cache.get('status') === 'ready') return validatedCandidates(cache.get('candidates'));
       if (cache.get('status') === 'pending') throw new HttpsError('aborted', '이미 제안을 만드는 중입니다. 잠시 후 다시 시도해 주세요.');
     }
-    const usage = await transaction.get(usageRef);
+    const [usage, workspaceUsage, globalUsage] = await Promise.all([
+      transaction.get(usageRef), transaction.get(workspaceUsageRef), transaction.get(globalUsageRef),
+    ]);
     const count = usage.exists ? Number(usage.get('count') ?? 0) : 0;
-    if (count >= dailyLimit) throw new HttpsError('resource-exhausted', '오늘의 AI 제안 횟수를 모두 사용했습니다.');
+    const workspaceCount = workspaceUsage.exists ? Number(workspaceUsage.get('count') ?? 0) : 0;
+    const globalCount = globalUsage.exists ? Number(globalUsage.get('count') ?? 0) : 0;
+    if (count >= dailyLimit || workspaceCount >= workspaceDailyLimit || globalCount >= globalDailyLimit) {
+      throw new HttpsError('resource-exhausted', 'AI 일일 사용 한도에 도달했습니다. 내일 다시 이용하거나 직접 제목을 입력해 주세요.');
+    }
     transaction.set(usageRef, { userId: requesterId, day, count: count + 1, updatedAt: Timestamp.now() });
+    transaction.set(workspaceUsageRef, { operation: 'ai-title-suggestion', workspaceId, day, count: workspaceCount + 1, updatedAt: Timestamp.now() });
+    transaction.set(globalUsageRef, { operation: 'ai-title-suggestion', day, count: globalCount + 1, updatedAt: Timestamp.now() });
     transaction.set(cacheRef, { status: 'pending', leaseId, expiresAt: now + leaseMs });
     return null;
   });
