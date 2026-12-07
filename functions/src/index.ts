@@ -10,6 +10,7 @@ import nodemailer from 'nodemailer';
 import { createTaskRecord } from './taskModel.js';
 import { createMeetingRecord } from './meetingModel.js';
 import { cancelMeetupProposal as cancelMeetupProposalRecord, closeExpiredMeetupProposals, createMeetupProposal as createMeetupProposalRecord, listMeetupProposals as listMeetupProposalRecords, respondMeetupProposal as respondMeetupProposalRecord, updateMeetupProposal as updateMeetupProposalRecord } from './meetupModel.js';
+import { generateMeetupSeriesOccurrences } from './meetupRecurrence.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -93,6 +94,11 @@ export const cancelMeetupProposal = onCall({ region, enforceAppCheck }, async (r
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {
   const result = await closeExpiredMeetupProposals(db);
   if (result.expired || result.hasMore) logger.info('Meetup proposal expiry sweep', result);
+});
+
+export const generateMeetupOccurrences = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {
+  const result = await generateMeetupSeriesOccurrences(db);
+  if (result.occurrencesCreated || result.hasMore) logger.info('Meetup recurrence generation', result);
 });
 
 export const respondTask = onCall({ region, enforceAppCheck }, async (request) => {
