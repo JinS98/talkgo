@@ -7,4 +7,4 @@ export type MessageId = string;
 export type TaskId = string;
 
 export type WorkspaceRole = 'owner' | 'member';
-export type AppView = 'home' | 'chat' | 'board' | 'calendar' | 'proposals' | 'workspace';
+export type AppView = 'home' | 'chat' | 'board' | 'calendar' | 'my-calendar' | 'proposals' | 'workspace';

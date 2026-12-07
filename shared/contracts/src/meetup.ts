@@ -35,6 +35,30 @@ export interface MeetupPlaceRecommendationResult {
   estimatedCostWon: number;
   reason: 'OK' | 'API_NOT_CONFIGURED' | 'NO_CONSENTED_ORIGINS' | 'NO_CANDIDATES';
 }
+
+export interface UnifiedCalendarItem {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  category: 'TASK_DEADLINE' | 'MEETING' | 'MEETUP';
+}
+
+export interface UnifiedBusyInterval { startsAt: string; endsAt: string }
+
+export interface ListUnifiedCalendarRequest {
+  startsAt: string;
+  endsAt: string;
+  cursor?: string | null;
+}
+
+export interface UnifiedCalendarResult {
+  items: UnifiedCalendarItem[];
+  busyIntervals: UnifiedBusyInterval[];
+  nextCursor: string | null;
+  workspaceCount: number;
+}
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
 export interface MeetupRecurrenceRequest {

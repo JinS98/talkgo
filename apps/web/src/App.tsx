@@ -8,6 +8,7 @@ import { LiveChatPanel } from './features/chat/LiveChatPanel';
 import { useWorkspacePresence } from './features/chat/useWorkspacePresence';
 import { TaskBoardPanel } from './features/tasks/TaskBoardPanel';
 import { NotificationCenter } from './features/notifications/NotificationCenter';
+import { UnifiedCalendarPanel } from './features/calendar/UnifiedCalendarPanel';
 import { useWorkspaceTasks } from './features/tasks/useWorkspaceTasks';
 import { defaultChannelId, type ConversationSelection } from './features/chat/demoConversations';
 import { useWorkspaceConversations } from './features/chat/useWorkspaceConversations';
@@ -176,7 +177,8 @@ export default function App({ workspaceControls, accountControls, auth, db, func
 
   return (
     <WorkspaceLayout workspaceControls={workspaceControls} accountControls={accountControls} notificationControls={workspaceType === 'work' && liveChat && auth && db && functions && workspaceId && userId ? <NotificationCenter key={`${workspaceId}:${userId}`} auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} /> : null} workspaceName={workspaceName} workspaceType={workspaceType} canManageWorkspace={canManageWorkspace} liveChat={liveChat} channels={channels} directMessages={directMessages} members={members} viewerId={userId} profileMember={profileMember} profilePending={profilePending} profileError={profileError} onlineIds={onlineIds} blockedIds={blockedIds} onOpenProfile={openProfile} onCloseProfile={closeProfile} onStartDm={(member) => void startDm(member)} onToggleBlock={(member) => void toggleBlock(member)} conversationError={conversationError}>
-      {showManagement ? workspaceManagement : activeView === 'home' ? workspaceType === 'work'
+      {showManagement ? workspaceManagement : activeView === 'my-calendar' && auth && functions
+        ? <UnifiedCalendarPanel auth={auth} functions={functions} /> : activeView === 'home' ? workspaceType === 'work'
         ? <WorkHome name={workspaceName ?? 'Talkgo 데모 팀'} viewerId={userId ?? ''} taskState={taskState} onOpenBoard={() => setView('board')} onOpenCalendar={() => setView('calendar')} onOpenChat={() => setView('chat')} onOpenTask={openTask} />
         : <MeetupHome name={workspaceName ?? '모임 공간'} memberCount={members.length} channelCount={channels.length} onOpenProposals={() => setView('proposals')} onOpenChat={() => setView('chat')} />
         : activeView === 'proposals' && workspaceType === 'meetup' && auth && functions && workspaceId && userId ? <MeetupProposalsPanel auth={auth} functions={functions} workspaceId={workspaceId} viewerId={userId} members={members} onOpenChat={() => setView('chat')} />

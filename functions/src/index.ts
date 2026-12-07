@@ -14,6 +14,7 @@ import { generateMeetupSeriesOccurrences } from './meetupRecurrence.js';
 import { listMeetupEvents as listMeetupEventRecords, respondMeetupEvent as respondToMeetupEvent } from './meetupEvents.js';
 import { getMeetupOriginPreferences, updateMeetupOriginPreferences } from './meetupPreferences.js';
 import { recommendMeetupLocations } from './meetupRecommendations.js';
+import { listUnifiedCalendar } from './unifiedCalendar.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -119,6 +120,11 @@ export const updateMyMeetupOriginPreferences = onCall({ region, enforceAppCheck 
 export const recommendMeetupLocationsCallable = onCall({ region, enforceAppCheck, secrets: [kakaoRestApiKey], timeoutSeconds: 120 }, async (request) => {
   const user = await activeUser(request);
   return recommendMeetupLocations(db, user.uid, request.data, kakaoRestApiKey.value());
+});
+
+export const listMyUnifiedCalendar = onCall({ region, enforceAppCheck, timeoutSeconds: 120 }, async (request) => {
+  const user = await activeUser(request);
+  return listUnifiedCalendar(db, user.uid, request.data);
 });
 
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {
