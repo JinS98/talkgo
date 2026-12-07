@@ -4,6 +4,7 @@ import type { Firestore } from 'firebase/firestore';
 import type { Functions } from 'firebase/functions';
 import { getFirebaseServices } from '../../services/firebase';
 import { InvitePage } from '../workspace/InvitePage';
+import { ExternalMeetupVotePage } from '../meetup/ExternalMeetupVotePage';
 import { WorkspaceGate } from '../workspace/WorkspaceGate';
 import { AuthPage } from './AuthPage';
 import { ProfileSetupPage } from './ProfileSetupPage';
@@ -14,6 +15,7 @@ import styles from './AuthPage.module.scss';
 function SignedInApp({ auth, user, db, functions, onRefresh }: { auth: Auth; user: User; db: Firestore; functions: Functions; onRefresh: () => Promise<void> }) {
   const location = useLocation();
   const { profile, error, saveName, saveDetails } = useUserProfile(db, user);
+  if (location.pathname.startsWith('/meetup-vote/')) return <ExternalMeetupVotePage functions={functions} />;
   const requestedNext = new URLSearchParams(location.search).get('next');
   const inviteNext = requestedNext && /^\/invite\/[A-Za-z0-9]+\?token=[A-Za-z0-9_-]+$/.test(requestedNext) ? requestedNext : null;
   const nextPath = inviteNext ?? '/workspace';
@@ -27,6 +29,7 @@ function SignedInApp({ auth, user, db, functions, onRefresh }: { auth: Auth; use
     <Route path="/verify-email" element={<Navigate to={nextPath} replace />} />
     <Route path="/workspace" element={<WorkspaceGate auth={auth} user={user} db={db} functions={functions} profile={profile} onSaveName={saveName} onSaveDetails={saveDetails} onRefresh={onRefresh} />} />
     <Route path="/invite/:inviteId" element={<InvitePage auth={auth} functions={functions} />} />
+    <Route path="/meetup-vote/:token" element={<ExternalMeetupVotePage functions={functions} />} />
     <Route path="*" element={<Navigate to={nextPath} replace />} />
   </Routes>;
 }
@@ -62,6 +65,7 @@ export default function AuthApp() {
       <Route path="/verify-email" element={<Navigate to={nextPath} replace />} />
       <Route path="/workspace" element={<Navigate to={nextPath} replace />} />
       <Route path="/invite/:inviteId" element={<Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />} />
+      <Route path="/meetup-vote/:token" element={<ExternalMeetupVotePage functions={functions} />} />
       <Route path="*" element={<Navigate to={nextPath} replace />} />
     </Routes>
   );

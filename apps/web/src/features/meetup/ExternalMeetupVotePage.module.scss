@@ -1,0 +1,29 @@
+.page { display:grid; min-height:100dvh; place-items:center; padding:24px; background:#f4f5f8; color:#20283a; }
+.card { width:min(100%,520px); padding:28px; border:1px solid #dfe3ea; border-radius:14px; background:#fff; box-shadow:0 12px 36px #17243a12; }
+.eyebrow { margin:0 0 8px; color:#5946c7; font-size:10px; font-weight:800; letter-spacing:.12em; }
+.card h1 { margin:0; font-size:24px; letter-spacing:-.04em; }
+.status { margin:20px 0; color:#667085; font-size:13px; }
+.meetup { margin:20px 0; padding:17px; border:1px solid #e2e5ec; border-radius:9px; background:#fafbfc; }
+.meetup > span { color:#697386; font-size:10px; font-weight:750; }
+.meetup h2 { margin:7px 0 10px; font-size:18px; }
+.meetup p { margin:5px 0; color:#3f4a5d; font-size:12px; line-height:1.5; }
+.meetup small { display:block; margin-top:12px; color:#858d9b; font-size:10px; }
+.choices { display:grid; gap:8px; margin:0; padding:0; border:0; }
+.choices legend { margin-bottom:9px; color:#354052; font-size:12px; font-weight:750; }
+.choices label { display:flex; align-items:flex-start; gap:10px; padding:12px; border:1px solid #e1e4eb; border-radius:8px; background:#fff; cursor:pointer; }
+.choices label.selected { border-color:#8a7be4; background:#f8f6ff; }
+.choices input { margin:2px 0 0; accent-color:#5946c7; }
+.choices label span { display:grid; gap:4px; }
+.choices strong { font-size:12px; }
+.choices small { color:#717b8c; font-size:10px; line-height:1.4; }
+.error,.errorState p { margin:12px 0 0; color:#a43c51; font-size:11px; line-height:1.5; }
+.errorState { padding:20px 0 8px; }
+.errorState h1 { font-size:21px; }
+.submit { width:100%; min-height:42px; margin-top:14px; border:0; border-radius:8px; background:#5946c7; color:#fff; cursor:pointer; font:inherit; font-size:13px; font-weight:750; }
+.submit:disabled { cursor:wait; opacity:.6; }
+.success { padding:28px 0 18px; text-align:center; }
+.success > span { display:inline-grid; width:42px; height:42px; place-items:center; margin-bottom:12px; border-radius:50%; background:#e8f5ec; color:#267344; font-size:20px; font-weight:800; }
+.success h1 { font-size:21px; }
+.success p { margin:8px 0 0; color:#697386; font-size:12px; line-height:1.55; }
+.privacy { margin:18px 0 0; padding-top:13px; border-top:1px solid #eceef2; color:#858d9b; font-size:10px; line-height:1.55; }
+@media (max-width:500px) { .page { padding:14px; } .card { padding:21px 17px; } }

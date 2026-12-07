@@ -66,10 +66,25 @@
 .ownerActions button { min-height:32px; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:#596579; cursor:pointer; font:inherit; font-size:10px; font-weight:700; }
 .ownerActions button:hover:not(:disabled) { border-color:#c9bfd9; background:#faf8ff; }
 .ownerActions button:disabled { cursor:wait; opacity:.55; }
+.externalVoteLinks { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:9px; margin-top:13px; padding:12px; border:1px solid var(--line); border-radius:8px; background:#fafbfc; }
+.externalVoteLinks > div:first-child { display:grid; gap:4px; }
+.externalVoteLinks > div:first-child strong { font-size:11px; }
+.externalVoteLinks > div:first-child small,.externalVoteNote { color:var(--muted); font-size:10px; line-height:1.5; }
+.externalVoteLinks > button { min-height:31px; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--accent); cursor:pointer; font:inherit; font-size:10px; font-weight:700; }
+.externalVoteLinks > button:disabled { opacity:.55; cursor:wait; }
+.externalVoteLinks > .voteLinkListToggle { color:#596579; }
+.externalVoteLinks .newVoteLink { display:grid; grid-column:1 / -1; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:7px; }
+.newVoteLink input { min-width:0; min-height:32px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; color:#596579; font:inherit; font-size:10px; }
+.newVoteLink button,.voteLinkList button { min-height:30px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); cursor:pointer; font:inherit; font-size:10px; font-weight:700; }
+.newVoteLink small { grid-column:1 / -1; color:var(--muted); font-size:10px; }
+.voteLinkList { display:grid; grid-column:1 / -1; gap:5px; margin:0; padding:10px 0 0; border-top:1px solid var(--line); list-style:none; }
+.voteLinkList li { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; color:#596579; font-size:10px; }
+.voteLinkList time { color:var(--muted); font-size:9px; }
+.externalVoteNote { grid-column:1 / -1; margin:0; }
 .reasonField { display:grid; grid-template-columns:120px minmax(0,1fr); align-items:center; gap:10px; margin-top:12px; color:#687386; font-size:11px; font-weight:700; }
 .reasonField input { min-width:0; min-height:34px; padding:7px 9px; border:1px solid var(--line); border-radius:6px; color:var(--ink); font:inherit; font-size:11px; }
 .voteActions { display:flex; flex-wrap:wrap; gap:7px; margin-top:13px; }
 .voteActions button { min-height:35px; padding:7px 11px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--ink); cursor:pointer; font:inherit; font-size:11px; font-weight:700; }
 .voteActions button:first-child { border-color:var(--accent); background:var(--accent); color:#fff; }
 .voteActions button:disabled { cursor:wait; opacity:.55; }
-@media (max-width:650px) { .summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .summary > div { padding:14px; } .taskList button { align-items:flex-start; flex-direction:column; gap:4px; } .taskMeta { flex-basis:auto; } }
+@media (max-width:650px) { .summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .summary > div { padding:14px; } .taskList button { align-items:flex-start; flex-direction:column; gap:4px; } .taskMeta { flex-basis:auto; } .externalVoteLinks { grid-template-columns:1fr 1fr; } .externalVoteLinks > div:first-child { grid-column:1 / -1; } .externalVoteLinks > button { min-height:36px; } .voteLinkList li { grid-template-columns:minmax(0,1fr) auto; } .voteLinkList time { grid-column:1; } .voteLinkList button { grid-column:2; grid-row:1 / 3; } }

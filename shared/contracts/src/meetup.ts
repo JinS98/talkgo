@@ -59,6 +59,25 @@ export interface UnifiedCalendarResult {
   nextCursor: string | null;
   workspaceCount: number;
 }
+
+export type MeetupVoteLinkStatus = 'ACTIVE' | 'USED' | 'REVOKED' | 'EXPIRED';
+
+export interface MeetupExternalVoteLink<TimestampValue> {
+  id: string;
+  status: MeetupVoteLinkStatus;
+  expiresAt: TimestampValue;
+  createdAt: TimestampValue;
+  choice: MeetupVoteChoice | null;
+}
+
+export interface ExternalMeetupVoteDetails {
+  title: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  timeZone: string;
+  location: string | null;
+  responseDeadlineAt: string;
+}
 export type MeetupRecurrenceFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
 
 export interface MeetupRecurrenceRequest {
@@ -148,6 +167,7 @@ export interface MeetupProposalRecord<TimestampValue> {
   status: MeetupProposalStatus;
   version: number;
   voteCounts: MeetupVoteCounts;
+  externalVoteLinkCount?: number;
   createdAt: TimestampValue;
   updatedAt: TimestampValue;
 }

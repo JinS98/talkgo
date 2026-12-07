@@ -15,6 +15,7 @@ import { listMeetupEvents as listMeetupEventRecords, respondMeetupEvent as respo
 import { getMeetupOriginPreferences, updateMeetupOriginPreferences } from './meetupPreferences.js';
 import { recommendMeetupLocations } from './meetupRecommendations.js';
 import { listUnifiedCalendar } from './unifiedCalendar.js';
+import { createMeetupVoteLink as createExternalMeetupVoteLink, getExternalMeetupVote as getExternalMeetupVoteDetails, listMeetupVoteLinks, revokeMeetupVoteLink as revokeExternalMeetupVoteLink, submitExternalMeetupVote } from './meetupExternalVotes.js';
 import { respondToTaskRequest } from './taskResponses.js';
 import { completeOverdueReviews } from './reviewTimeout.js';
 import { markReviewNotificationRead, sendReviewReminders } from './reviewNotifications.js';
@@ -126,6 +127,25 @@ export const listMyUnifiedCalendar = onCall({ region, enforceAppCheck, timeoutSe
   const user = await activeUser(request);
   return listUnifiedCalendar(db, user.uid, request.data);
 });
+
+export const createMeetupVoteLink = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return createExternalMeetupVoteLink(db, user.uid, request.data);
+});
+
+export const listMeetupVoteLinksCallable = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return listMeetupVoteLinks(db, user.uid, request.data);
+});
+
+export const revokeMeetupVoteLink = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return revokeExternalMeetupVoteLink(db, user.uid, request.data);
+});
+
+export const getExternalMeetupVote = onCall({ region, enforceAppCheck }, async (request) => getExternalMeetupVoteDetails(db, request.data));
+
+export const submitExternalMeetupVoteCallable = onCall({ region, enforceAppCheck }, async (request) => submitExternalMeetupVote(db, request.data));
 
 export const expireMeetupProposals = onSchedule({ schedule: 'every 15 minutes', region, timeZone: 'Asia/Seoul', timeoutSeconds: 300 }, async () => {
   const result = await closeExpiredMeetupProposals(db);

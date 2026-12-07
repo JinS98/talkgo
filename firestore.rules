@@ -160,6 +160,14 @@ service cloud.firestore {
       match /votes/{voteId} {
         allow read, write: if false;
       }
+
+      match /externalVotes/{voteId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /meetupVoteLinks/{linkId} {
+      allow read, write: if false;
     }
 
     match /meetupEvents/{eventId} {

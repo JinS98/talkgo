@@ -149,6 +149,7 @@ export async function createMeetupProposal(db: Firestore, creatorId: string, val
       status: 'OPEN',
       version: 1,
       voteCounts: { yes: 0, changeRequest: 0, decline: 0 },
+      externalVoteLinkCount: 0,
       createdAt: now,
       updatedAt: now,
     };
