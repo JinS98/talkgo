@@ -73,6 +73,8 @@ try {
     workspaceId: 'other-team', sourceType: 'channel', channelId: 'foreign', senderId: outsider.user.uid,
     clientMessageId: 'task-foreign-client', content: 'Foreign text', createdAt: Timestamp.now(),
   });
+  batch.set(adminDb.doc('workspaceDocuments/task-ready-document'), { documentId: 'task-ready-document', workspaceId, uploaderId: owner.user.uid, status: 'READY', contentType: 'text/plain', size: 18 });
+  batch.set(adminDb.doc('workspaceDocuments/task-pending-document'), { documentId: 'task-pending-document', workspaceId, uploaderId: owner.user.uid, status: 'PENDING', contentType: 'text/plain', size: 18 });
   await batch.commit();
 
   const dueDate = new Date(Date.now() + 86400000).toISOString();
@@ -91,6 +93,15 @@ try {
   await rejected(owner.create({ ...input, description: '가'.repeat(2001) }), 'invalid-argument');
   await rejected(owner.create({ ...input, sourceMessageId: 'task-foreign-source' }), 'permission-denied');
   await rejected(owner.create({ ...input, sourceMessageId: 'task-dm-source' }), 'permission-denied');
+  await rejected(member.create({ ...input, sourceMessageId: undefined, sourceDocumentId: 'task-pending-document' }), 'permission-denied');
+  await rejected(outsider.create({ ...input, sourceMessageId: undefined, sourceDocumentId: 'task-ready-document' }), 'permission-denied');
+
+  const documentTaskId = (await owner.create({ ...input, sourceMessageId: undefined, sourceDocumentId: 'task-ready-document', title: '문서에서 만든 업무' })).data.taskId;
+  const documentTask = await adminDb.doc(`tasks/${documentTaskId}`).get();
+  assert.equal(documentTask.get('sourceType'), 'document');
+  assert.equal(documentTask.get('sourceDocumentId'), 'task-ready-document');
+  assert.equal(documentTask.get('sourceMessageId'), 'task-ready-document');
+  assert.equal((await getDoc(doc(owner.db, 'tasks', documentTaskId))).data().sourceType, 'document');
 
   const channelTaskId = (await owner.create(input)).data.taskId;
   const channelTask = await adminDb.doc(`tasks/${channelTaskId}`).get();
@@ -130,7 +141,7 @@ try {
   await assert.rejects(getDoc(doc(owner.db, 'messages', 'task-dm-source')), (error) => error.code === 'permission-denied');
   await assert.rejects(getDoc(doc(outsider.db, 'tasks', dmTaskId)), (error) => error.code === 'permission-denied');
   await assert.rejects(setDoc(doc(owner.db, 'tasks', 'forged'), { workspaceId, title: 'forged' }), (error) => error.code === 'permission-denied');
-  assert.equal((await adminDb.collection('tasks').get()).size, 2);
+  assert.equal((await adminDb.collection('tasks').get()).size, 3);
   await rejected(owner.create({ ...input, workspaceId: 'typed-meetup', sourceMessageId: 'typed-meetup-source' }), 'failed-precondition');
   await rejected(owner.create({ ...input, workspaceId: 'typed-invalid', sourceMessageId: 'typed-invalid-source' }), 'failed-precondition');
   await rejected(owner.suggest({ workspaceId: 'typed-meetup', sourceMessageId: 'typed-meetup-source' }), 'failed-precondition');
@@ -146,7 +157,7 @@ try {
   const suggestion = (await member.suggest(dmSource)).data;
   assert.equal(suggestion.demo, true);
   assert.equal(suggestion.candidates[0].title, 'Private original text');
-  assert.equal((await adminDb.collection('tasks').get()).size, 2, 'A suggestion must never create a task');
+  assert.equal((await adminDb.collection('tasks').get()).size, 3, 'A suggestion must never create a task');
   assert.ok((await owner.create({ ...input, workspaceId: 'typed-work', sourceMessageId: 'typed-work-source' })).data.taskId);
 
   const sourceTime = (await adminDb.doc('messages/task-dm-source').get()).get('createdAt').toMillis();
@@ -184,7 +195,7 @@ try {
   await adminDb.doc(`aiUsage/${member.user.uid}_${new Date().toISOString().slice(0, 10)}`).update({ count: 2 });
   await rejected(owner.suggest(dmSource), 'permission-denied');
   await assert.rejects(suggestTaskFromMessage(adminDb, member.user.uid, dmSource, async () => { throw Error('provider down'); }, false, 'broken-model'), (error) => error.code === 'unavailable');
-  assert.equal((await adminDb.collection('tasks').get()).size, 3, 'AI failure must not create a task');
+  assert.equal((await adminDb.collection('tasks').get()).size, 4, 'AI failure must not create a task');
 
   let sentRequest;
   const sampleContext = { content: '보고서 작성 부탁해요' };

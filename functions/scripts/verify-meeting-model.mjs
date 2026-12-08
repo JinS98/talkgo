@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMeetingRecord } from '../lib/meetingModel.js';
 
-const request = () => ({ workspaceId: 'team-1', title: '주간 회의', startsAt: new Date(Date.now() + 3_600_000).toISOString(), endsAt: new Date(Date.now() + 7_200_000).toISOString() });
+const request = () => ({ workspaceId: 'team-1', title: '주간 회의', startsAt: new Date(Date.now() + 3_600_000).toISOString(), endsAt: new Date(Date.now() + 7_200_000).toISOString(), description: '주간 일정 확인', location: '회의실 A', attendeeIds: [] });
 let saved;
 let memberExists = false;
 let workspaceType;
@@ -30,5 +30,8 @@ workspaceType = 'invalid';
 await assert.rejects(createMeetingRecord(db, 'member-1', request()), { code: 'failed-precondition' });
 assert.equal(saved.title, '주간 회의');
 assert.equal(saved.createdById, 'member-1');
+assert.equal(saved.description, '주간 일정 확인');
+assert.equal(saved.location, '회의실 A');
+assert.deepEqual(saved.attendeeIds, []);
 assert.ok(saved.endsAt.toMillis() > saved.startsAt.toMillis());
 console.log('PASS: meeting input, member authorization, and persisted fields.');

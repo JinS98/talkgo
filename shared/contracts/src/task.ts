@@ -1,5 +1,5 @@
 export type TaskStatus = 'REQUESTED' | 'ACCEPTED' | 'IN_PROGRESS' | 'REVIEW_PENDING' | 'REWORK' | 'DECLINED' | 'DONE';
-export type TaskSourceType = 'channel' | 'dm';
+export type TaskSourceType = 'channel' | 'dm' | 'document';
 export type TaskCompletionReason = 'APPROVED' | 'NO_REVIEW' | 'REVIEW_TIMEOUT';
 
 export interface CreateTaskRequest {
@@ -47,6 +47,7 @@ export interface TaskRecord<TimestampValue> {
   workspaceId: string;
   sourceMessageId: string;
   sourceType: TaskSourceType;
+  sourceDocumentId?: string;
   title: string;
   description?: string | null;
   requesterId: string;

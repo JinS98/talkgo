@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import type { Auth } from 'firebase/auth';
 import { doc, getDocFromServer, type Firestore, type Timestamp } from 'firebase/firestore';
 import type { Functions } from 'firebase/functions';
+import { getDownloadURL, getStorage, ref } from 'firebase/storage';
 import { WorkspaceLayout } from './components/layout/WorkspaceLayout';
 import { ChatPanel } from './features/chat/ChatPanel';
 import { LiveChatPanel } from './features/chat/LiveChatPanel';
@@ -149,6 +150,16 @@ export default function App({ workspaceControls, accountControls, auth, db, func
 
   async function openSource(task: TaskRecord<Timestamp>): Promise<void> {
     if (!db || !workspaceId || !userId || task.workspaceId !== workspaceId) throw new Error('원본 대화를 확인할 수 없습니다.');
+    if (task.sourceType === 'document') {
+      const documentId = task.sourceDocumentId;
+      if (!documentId) throw new Error('원본 문서를 찾을 수 없습니다.');
+      const snapshot = await getDocFromServer(doc(db, 'workspaceDocuments', documentId));
+      const record = snapshot.data();
+      if (!record || record.workspaceId !== workspaceId || record.status !== 'READY' || typeof record.uploaderId !== 'string') throw new Error('원본 문서에 접근할 수 없습니다.');
+      const url = await getDownloadURL(ref(getStorage(), `workspaces/${workspaceId}/uploads/${record.uploaderId}/${documentId}`));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     let snapshot;
     try {
       // A server read checks current channel/DM permissions even if an old copy is cached.
@@ -179,7 +190,7 @@ export default function App({ workspaceControls, accountControls, auth, db, func
   return (
     <WorkspaceLayout workspaceControls={workspaceControls} accountControls={accountControls} notificationControls={workspaceType === 'work' && liveChat && auth && db && functions && workspaceId && userId ? <NotificationCenter key={`${workspaceId}:${userId}`} auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} /> : null} workspaceName={workspaceName} workspaceType={workspaceType} canManageWorkspace={canManageWorkspace} liveChat={liveChat} channels={channels} directMessages={directMessages} members={members} viewerId={userId} profileMember={profileMember} profilePending={profilePending} profileError={profileError} onlineIds={onlineIds} blockedIds={blockedIds} onOpenProfile={openProfile} onCloseProfile={closeProfile} onStartDm={(member) => void startDm(member)} onToggleBlock={(member) => void toggleBlock(member)} conversationError={conversationError}>
       {showManagement ? workspaceManagement : activeView === 'documents' && workspaceType === 'work' && auth && db && functions && workspaceId && userId
-        ? <WorkspaceDocumentsPanel auth={auth} db={db} functions={functions} workspaceId={workspaceId} />
+        ? <WorkspaceDocumentsPanel auth={auth} db={db} functions={functions} workspaceId={workspaceId} viewerId={userId} members={members} />
         : activeView === 'my-calendar' && auth && functions
         ? <UnifiedCalendarPanel auth={auth} functions={functions} /> : activeView === 'home' ? workspaceType === 'work'
         ? <WorkHome name={workspaceName ?? 'Talkgo 데모 팀'} viewerId={userId ?? ''} taskState={taskState} onOpenBoard={() => setView('board')} onOpenCalendar={() => setView('calendar')} onOpenChat={() => setView('chat')} onOpenTask={openTask} />
