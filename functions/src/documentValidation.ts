@@ -92,6 +92,14 @@ function validOfficeArchive(contentType: string, buffer: Buffer): boolean {
   } catch { return false; }
 }
 
+export function readOfficeXml(buffer: Buffer, name: string): string {
+  const { entries, parts } = readZip(buffer);
+  if (!entries.some((entry) => entry.name === name)) throw new Error('Required Office XML is missing');
+  const content = parts.get(name);
+  if (!content) throw new Error('Office XML could not be read');
+  return content;
+}
+
 export function validateDocumentUpload(contentType: string, bytes: Buffer): boolean {
   if (!documentContentTypes.has(contentType) || bytes.length === 0 || bytes.length > maximumDocumentBytes) return false;
   if (contentType === 'application/pdf') return bytes.subarray(0, 5).toString('ascii') === '%PDF-';

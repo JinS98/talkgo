@@ -15,7 +15,23 @@
 .info strong { overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .info small { color:var(--muted); font-size:10px; }
 .info .rejection { color:#9c3e50; }
-.open { min-height:34px; padding:6px 10px; }
+.open,.secondary { min-height:34px; padding:6px 10px; }
+.actions { display:flex; flex-wrap:wrap; gap:7px; }
+.secondary,.close { border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--ink); cursor:pointer; font:inherit; font-size:11px; font-weight:700; }
+.secondary:disabled { cursor:wait; opacity:.6; }
+.extraction { margin-top:16px; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.extraction header { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:13px 16px; border-bottom:1px solid var(--line); }
+.extraction header div { display:grid; gap:4px; min-width:0; }
+.extraction header strong { overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.extraction header small { color:var(--muted); font-size:10px; }
+.close { padding:6px 10px; white-space:nowrap; }
+.extraction pre { max-height:360px; overflow:auto; margin:0; padding:16px; color:var(--ink); font:12px/1.65 inherit; white-space:pre-wrap; overflow-wrap:anywhere; }
+.extraction details { border-top:1px solid var(--line); padding:12px 16px; color:var(--muted); font-size:11px; }
+.extraction summary { cursor:pointer; font-weight:700; }
+.extraction ul { display:grid; gap:9px; max-height:220px; overflow:auto; padding-left:20px; }
+.extraction li strong { display:block; margin-bottom:3px; color:var(--ink); }
+.extraction li span { line-height:1.5; }
+.limit { margin:12px 16px 0; color:#9c3e50; font-size:11px; }
 .empty { margin:0; padding:28px 18px; color:var(--muted); font-size:12px; text-align:center; }
 .error,.notice { margin:12px 0; padding:10px 12px; border-radius:7px; font-size:11px; }
 .error { border:1px solid #f1d5db; background:#fff2f4; color:#9c3e50; }

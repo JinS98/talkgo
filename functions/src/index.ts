@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
+import { getStorage } from 'firebase-admin/storage';
 import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
@@ -26,6 +27,7 @@ import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageRepor
 import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
 import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
 import { createWorkspaceDocumentRecord } from './workspaceDocuments.js';
+import { extractWorkspaceDocument } from './documentExtractionCallable.js';
 import { readDailyUsage, readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
 import { deleteAccountData } from './accountDeletion.js';
 
@@ -43,6 +45,11 @@ export { validateUploadedAttachment, purgeQuarantinedAttachments };
 export const createWorkspaceDocumentUpload = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
   return createWorkspaceDocumentRecord(db, user.uid, request.data);
+});
+
+export const extractWorkspaceDocumentText = onCall({ region, enforceAppCheck, timeoutSeconds: 120, memory: '1GiB' }, async (request) => {
+  const user = await activeUser(request);
+  return extractWorkspaceDocument(db, getStorage().bucket(), user.uid, request.data);
 });
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {

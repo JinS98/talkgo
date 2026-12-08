@@ -13,6 +13,7 @@ const types: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 };
 interface WorkspaceDocument { documentId: string; workspaceId: string; uploaderId: string; name: string; contentType: string; size: number; status: 'PENDING' | 'READY' | 'REJECTED'; createdAt?: Timestamp; rejectionReason?: string }
+interface ExtractionResult { documentId: string; name: string; text: string; evidence: Array<{ location: string; excerpt: string }>; truncated: boolean }
 
 function formatBytes(size: number) { return size < 1024 * 1024 ? `${Math.max(1, Math.ceil(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`; }
 function displayStatus(document: WorkspaceDocument) {
@@ -28,6 +29,8 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [extractingId, setExtractingId] = useState('');
+  const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
 
   useEffect(() => onSnapshot(query(collection(db, 'workspaceDocuments'), where('workspaceId', '==', workspaceId), limit(50)), (snapshot) => {
     setDocuments(snapshot.docs.map((item) => item.data() as WorkspaceDocument).sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0)));
@@ -68,6 +71,16 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
     } catch { setError('파일을 열지 못했습니다. 검증이 끝났는지 확인해 주세요.'); }
   }
 
+  async function extractText(document: WorkspaceDocument) {
+    if (extractingId) return;
+    setExtractingId(document.documentId); setError(''); setExtraction(null);
+    try {
+      const result = await callWorkspace<ExtractionResult>(auth, functions, 'extractWorkspaceDocumentText', { workspaceId, documentId: document.documentId });
+      setExtraction(result);
+    } catch { setError('텍스트를 추출하지 못했습니다. 권한과 문서 형식을 확인한 뒤 다시 시도해 주세요.'); }
+    finally { setExtractingId(''); }
+  }
+
   return <section className={styles.page} aria-labelledby="documents-title">
     <header className={styles.heading}><div><p className={styles.eyebrow}>WORKSPACE FILES</p><h1 id="documents-title">문서함</h1><p>문서를 올리면 서버가 권한·형식·파일 내용을 확인합니다. 검증된 파일만 멤버에게 공개됩니다.</p></div>
       <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? '업로드 중…' : '파일 추가'}</button>
@@ -79,8 +92,14 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
       {loading ? <p className={styles.empty} role="status">문서를 불러오는 중입니다…</p> : documents.length === 0 ? <p className={styles.empty}>아직 업로드한 문서가 없습니다.</p> : documents.map((item) => <article className={styles.item} key={item.documentId}>
         <div className={styles.fileIcon} aria-hidden="true">{item.name.split('.').at(-1)?.toUpperCase().slice(0, 4)}</div>
         <div className={styles.info}><strong title={item.name}>{item.name}</strong><small>{formatBytes(item.size)} · {item.createdAt?.toDate().toLocaleString('ko-KR') ?? '방금'} · {displayStatus(item)}</small>{item.status === 'REJECTED' && <small className={styles.rejection}>파일 검증을 통과하지 못했습니다. 지원 형식과 압축 상태를 확인해 주세요.</small>}</div>
-        {item.status === 'READY' && <button className={styles.open} type="button" onClick={() => void openDocument(item)}>열기</button>}
+        {item.status === 'READY' && <div className={styles.actions}><button className={styles.secondary} type="button" onClick={() => void openDocument(item)}>열기</button>
+          {['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain'].includes(item.contentType) && <button className={styles.secondary} type="button" disabled={Boolean(extractingId)} onClick={() => void extractText(item)}>{extractingId === item.documentId ? '추출 중…' : '텍스트 추출'}</button>}</div>}
       </article>)}
     </section>
+    {extraction && <section className={styles.extraction} aria-label="문서 텍스트 추출 결과"><header><div><strong>{extraction.name}</strong><small>서버에서 추출한 텍스트 · 원본 문서는 외부 서비스로 전송되지 않았습니다.</small></div><button className={styles.close} type="button" onClick={() => setExtraction(null)} aria-label="추출 결과 닫기">닫기</button></header>
+      {extraction.truncated && <p className={styles.limit}>표시 가능한 문서 길이 또는 근거 수를 초과해 일부 내용을 생략했습니다.</p>}
+      <pre>{extraction.text || '추출 가능한 텍스트가 없습니다. 스캔 이미지 PDF는 75일차 이미지 분석에서 다룹니다.'}</pre>
+      {extraction.evidence.length > 0 && <details><summary>원본 위치 근거 {extraction.evidence.length}개</summary><ul>{extraction.evidence.map((item, index) => <li key={`${item.location}-${index}`}><strong>{item.location}</strong><span>{item.excerpt}</span></li>)}</ul></details>}
+    </section>}
   </section>;
 }
