@@ -15,7 +15,7 @@ const types: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 };
-interface WorkspaceDocument { documentId: string; workspaceId: string; uploaderId: string; name: string; contentType: string; size: number; status: 'PENDING' | 'READY' | 'REJECTED'; createdAt?: Timestamp; rejectionReason?: string }
+interface WorkspaceDocument { documentId: string; workspaceId: string; uploaderId: string; name: string; contentType: string; size: number; status: 'PENDING' | 'READY' | 'REJECTED' | 'DELETING' | 'DELETED'; createdAt?: Timestamp; rejectionReason?: string }
 interface ExtractionResult { documentId: string; name: string; text: string; evidence: Array<{ location: string; excerpt: string }>; truncated: boolean }
 interface VisionResult { documentId: string; name: string; summary: string; lines: Array<{ text: string; confidence: number; location: string }>; needsReview: boolean }
 
@@ -23,6 +23,8 @@ function formatBytes(size: number) { return size < 1024 * 1024 ? `${Math.max(1, 
 function displayStatus(document: WorkspaceDocument) {
   if (document.status === 'READY') return '사용 가능';
   if (document.status === 'REJECTED') return '검증 실패';
+  if (document.status === 'DELETING') return '삭제 중';
+  if (document.status === 'DELETED') return '삭제됨';
   return '보안 검사 중';
 }
 
@@ -39,6 +41,7 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId, view
   const [visionConsent, setVisionConsent] = useState(false);
   const [visionBusyId, setVisionBusyId] = useState('');
   const [visionResult, setVisionResult] = useState<VisionResult | null>(null);
+  const [deletingId, setDeletingId] = useState('');
   const [candidateSource, setCandidateSource] = useState<{ documentId: string; name: string; text: string } | null>(null);
   const [candidateConsent, setCandidateConsent] = useState(false);
   const [candidateBusy, setCandidateBusy] = useState(false);
@@ -116,6 +119,19 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId, view
     finally { setCandidateBusy(false); }
   }
 
+  async function deleteDocument(document: WorkspaceDocument) {
+    if (deletingId) return;
+    setDeletingId(document.documentId); setError('');
+    try {
+      await callWorkspace(auth, functions, 'deleteWorkspaceDocumentCallable', { workspaceId, documentId: document.documentId });
+      setNotice('문서와 저장된 파일을 삭제했습니다.');
+      if (extraction?.documentId === document.documentId) setExtraction(null);
+      if (visionResult?.documentId === document.documentId) setVisionResult(null);
+      setCandidates((current) => current?.filter((candidate) => candidate.documentId !== document.documentId) ?? null);
+    } catch { setError('문서를 삭제하지 못했습니다. 연결 상태와 업로더 권한을 확인해 주세요.'); }
+    finally { setDeletingId(''); }
+  }
+
   return <section className={styles.page} aria-labelledby="documents-title">
     <header className={styles.heading}><div><p className={styles.eyebrow}>WORKSPACE FILES</p><h1 id="documents-title">문서함</h1><p>문서를 올리면 서버가 권한·형식·파일 내용을 확인합니다. 검증된 파일만 멤버에게 공개됩니다.</p></div>
       <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? '업로드 중…' : '파일 추가'}</button>
@@ -130,6 +146,7 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId, view
         {item.status === 'READY' && <div className={styles.actions}><button className={styles.secondary} type="button" onClick={() => void openDocument(item)}>열기</button>
           {['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].includes(item.contentType) && <button className={styles.secondary} type="button" disabled={Boolean(extractingId)} onClick={() => void extractText(item)}>{extractingId === item.documentId ? '추출 중…' : '내용 추출'}</button>}</div>}
         {item.status === 'READY' && ['application/pdf', 'image/png', 'image/jpeg'].includes(item.contentType) && <button className={styles.secondary} type="button" onClick={() => { setVisionTarget(visionTarget === item.documentId ? '' : item.documentId); setVisionConsent(false); setVisionResult(null); }}>이미지 분석</button>}
+        {item.uploaderId === viewerId && item.status !== 'DELETED' && <button className={styles.delete} type="button" disabled={Boolean(deletingId)} onClick={() => void deleteDocument(item)}>{deletingId === item.documentId ? '삭제 중…' : '삭제'}</button>}
         {visionTarget === item.documentId && <div className={styles.consent}><p>최대 3페이지 또는 이미지 1장을 OpenAI로 보내 글자와 손글씨를 읽습니다. 사용량에 따라 API 비용이 발생할 수 있습니다. 결과는 검토용이며 업무로 자동 등록되지 않습니다.</p><label><input type="checkbox" checked={visionConsent} onChange={(event) => setVisionConsent(event.target.checked)} /> 이 문서 이미지를 OpenAI에 전송하는 데 동의합니다.</label><div><button className={styles.secondary} type="button" onClick={() => { setVisionTarget(''); setVisionConsent(false); }}>취소</button><button className={styles.confirm} type="button" disabled={!visionConsent || visionBusyId === item.documentId} onClick={() => void analyzeImage(item)}>{visionBusyId === item.documentId ? '분석 중…' : '동의하고 분석'}</button></div></div>}
       </article>)}
     </section>

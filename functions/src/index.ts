@@ -30,6 +30,7 @@ import { createWorkspaceDocumentRecord } from './workspaceDocuments.js';
 import { extractWorkspaceDocument } from './documentExtractionCallable.js';
 import { analyzeDocumentImage } from './documentVision.js';
 import { suggestDocumentActionCandidates } from './documentActionCandidates.js';
+import { deleteWorkspaceDocument } from './documentDeletion.js';
 import { readDailyUsage, readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
 import { deleteAccountData } from './accountDeletion.js';
 
@@ -62,6 +63,11 @@ export const analyzeWorkspaceDocumentImage = onCall({ region, enforceAppCheck, t
 export const suggestWorkspaceDocumentActions = onCall({ region, enforceAppCheck, timeoutSeconds: 60, secrets: [taskAiKey] }, async (request) => {
   const user = await activeUser(request);
   return suggestDocumentActionCandidates(db, user.uid, request.data, taskAiKey.value(), fetch, process.env.OPENAI_TASK_MODEL || 'gpt-4.1-mini');
+});
+
+export const deleteWorkspaceDocumentCallable = onCall({ region, enforceAppCheck, timeoutSeconds: 60 }, async (request) => {
+  const user = await activeUser(request);
+  return deleteWorkspaceDocument(db, getStorage().bucket(), user.uid, request.data);
 });
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {

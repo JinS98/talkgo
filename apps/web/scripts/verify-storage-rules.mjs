@@ -37,7 +37,9 @@ try {
   await assertSucceeds(aliceRules.child(readyPath).getMetadata());
   await assertSucceeds(bobRules.child(readyPath).getMetadata());
   await assertFails(outsiderRules.child(readyPath).getMetadata());
-  console.log('Storage member path, pending document records, quarantine metadata, and cross-user read rules passed.');
+  await assertFails(aliceRules.child(readyPath).delete());
+  await assertFails(aliceRules.child(imagePath).delete());
+  console.log('Storage member path, pending document records, quarantine metadata, cross-user read, and server-only deletion rules passed.');
 } finally {
   await rules.cleanup();
 }

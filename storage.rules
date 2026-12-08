@@ -30,7 +30,7 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/workspaceDocuments/$(fileId)).data.status == 'READY';
       allow list: if false;
       allow update: if false;
-      allow delete: if signedIn() && request.auth.uid == userId && workspaceMember(workspaceId);
+      allow delete: if false;
     }
   }
 }

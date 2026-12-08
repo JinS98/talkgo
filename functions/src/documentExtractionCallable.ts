@@ -6,16 +6,16 @@ import { extractSpreadsheetText } from './spreadsheetExtraction.js';
 interface StorageBucket { file(path: string): { download(options: { validation: 'crc32c' }): Promise<[Buffer]> } }
 
 export async function extractWorkspaceDocument(db: Firestore, bucket: StorageBucket, userId: string, input: unknown) {
-  if (!input || typeof input !== 'object') throw new HttpsError('invalid-argument', '문서 정보가 필요합니다.');
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2) throw new HttpsError('invalid-argument', '문서 정보가 필요합니다.');
   const { workspaceId, documentId } = input as Record<string, unknown>;
-  if (typeof workspaceId !== 'string' || typeof documentId !== 'string' || workspaceId.length > 128 || documentId.length > 128) {
+  if (typeof workspaceId !== 'string' || typeof documentId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(workspaceId) || !/^[A-Za-z0-9_-]{1,128}$/.test(documentId)) {
     throw new HttpsError('invalid-argument', '문서 정보를 확인해 주세요.');
   }
   const member = await db.doc(`workspaces/${workspaceId}/members/${userId}`).get();
   if (!member.exists) throw new HttpsError('permission-denied', '워크스페이스 멤버만 문서를 추출할 수 있습니다.');
   const record = await db.doc(`workspaceDocuments/${documentId}`).get();
   const data = record.data();
-  if (!data || data.workspaceId !== workspaceId || data.status !== 'READY') throw new HttpsError('failed-precondition', '보안 검사가 완료된 문서만 처리할 수 있습니다.');
+  if (!data || data.documentId !== documentId || data.workspaceId !== workspaceId || data.status !== 'READY' || typeof data.uploaderId !== 'string') throw new HttpsError('failed-precondition', '보안 검사가 완료된 문서만 처리할 수 있습니다.');
   const storagePath = `workspaces/${workspaceId}/uploads/${data.uploaderId}/${documentId}`;
   try {
     const [bytes] = await bucket.file(storagePath).download({ validation: 'crc32c' });

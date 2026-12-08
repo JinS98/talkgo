@@ -24,5 +24,6 @@ const result = await requestDocumentVision(image, 'test-key', async (_url, init)
 });
 assert.equal(result.needsReview, true); assert.equal(result.lines[0].confidence, 0.4);
 assert.equal(sentBody.store, false); assert.equal(sentBody.input[0].content.some((part) => part.type === 'input_image'), true);
+await assert.rejects(() => requestDocumentVision(image, 'test-key', async () => Response.json({ error: 'quota' }, { status: 429 })), (error) => error.code === 'unavailable');
 await assert.rejects(() => analyzeDocumentImage({}, 'u1', { workspaceId: 'w1', documentId: 'd1', consent: false }, 'test-key'), /동의/);
 console.log('이미지 렌더·동의 경로·비전 응답 fixture 통과');

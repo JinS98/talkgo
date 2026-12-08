@@ -57,10 +57,12 @@ export async function readDailyUsage(db: Firestore, now = new Date()) {
   const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   const day = kst.toISOString().slice(0, 10).replaceAll('-', '');
   const minuteWindow = Math.floor(now.getTime() / 60_000) * 60_000;
-  const [ai, meetup, upload, chat] = await Promise.all([
+  const [ai, meetup, upload, documentVision, documentActions, chat] = await Promise.all([
     db.doc(`usageCounters/${kst.toISOString().slice(0, 10)}_ai_global`).get(),
     db.doc(`meetupProviderUsage/${day}`).get(),
     db.doc(`usageCounters/${day}_upload_global`).get(),
+    db.doc(`usageCounters/${day}_documentVision_global`).get(),
+    db.doc(`usageCounters/${day}_documentActions_global`).get(),
     db.doc(`chatGlobalRateLimits/${minuteWindow}`).get(),
   ]);
   return {
@@ -69,6 +71,8 @@ export async function readDailyUsage(db: Firestore, now = new Date()) {
     meetupRouteCallsToday: Number(meetup.get('routeCalls') ?? 0),
     meetupEstimatedCostWonToday: Number(meetup.get('estimatedCostWon') ?? 0),
     attachmentBytesToday: Number(upload.get('bytes') ?? 0),
+    documentVisionCallsToday: Number(documentVision.get('count') ?? 0),
+    documentActionCandidateCallsToday: Number(documentActions.get('count') ?? 0),
     chatMessagesCurrentMinute: Number(chat.get('windowStart') === minuteWindow ? chat.get('count') ?? 0 : 0),
   };
 }

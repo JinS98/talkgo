@@ -109,7 +109,7 @@ export async function analyzeDocumentImage(db: Firestore, userId: string, input:
   if (!input || typeof input !== 'object') throw new HttpsError('invalid-argument', '분석할 문서를 선택해 주세요.');
   const data = input as Record<string, unknown>;
   if (Object.keys(data).length !== 3 || typeof data.workspaceId !== 'string' || typeof data.documentId !== 'string' || data.consent !== true
-    || data.workspaceId.length > 128 || data.documentId.length > 128) {
+    || !/^[A-Za-z0-9_-]{1,128}$/.test(data.workspaceId) || !/^[A-Za-z0-9_-]{1,128}$/.test(data.documentId)) {
     throw new HttpsError('invalid-argument', '문서 전송 동의와 문서 정보를 확인해 주세요.');
   }
   if (!apiKey.trim()) throw new HttpsError('failed-precondition', 'AI 분석이 설정되지 않았습니다.');
@@ -118,7 +118,7 @@ export async function analyzeDocumentImage(db: Firestore, userId: string, input:
   const member = await db.doc(`workspaces/${workspaceId}/members/${userId}`).get();
   if (!member.exists) throw new HttpsError('permission-denied', '워크스페이스 멤버만 문서를 분석할 수 있습니다.');
   const record = await db.doc(`workspaceDocuments/${documentId}`).get(); const file = record.data();
-  if (!file || file.workspaceId !== workspaceId || file.status !== 'READY') throw new HttpsError('failed-precondition', '보안 검사가 완료된 문서만 분석할 수 있습니다.');
+  if (!file || file.documentId !== documentId || file.workspaceId !== workspaceId || file.status !== 'READY' || typeof file.uploaderId !== 'string') throw new HttpsError('failed-precondition', '보안 검사가 완료된 문서만 분석할 수 있습니다.');
   if (!['application/pdf', 'image/png', 'image/jpeg'].includes(String(file.contentType))) throw new HttpsError('failed-precondition', 'PDF·PNG·JPG 파일만 이미지 분석을 지원합니다.');
 
   const day = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).replaceAll('-', '');
