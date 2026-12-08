@@ -14,7 +14,7 @@ export const documentContentTypes = new Set([
 interface ZipEntry { name: string; flags: number; method: number; compressed: number; uncompressed: number; localOffset: number }
 interface ZipContent { entries: ZipEntry[]; parts: Map<string, string> }
 
-function readZip(buffer: Buffer): ZipContent {
+function readZip(buffer: Buffer, requestedParts: string[] = ['[Content_Types].xml', 'word/document.xml', 'xl/workbook.xml']): ZipContent {
   const minimumOffset = Math.max(0, buffer.length - 65_557);
   let eocdOffset = -1;
   for (let offset = buffer.length - 22; offset >= minimumOffset; offset -= 1) {
@@ -69,7 +69,7 @@ function readZip(buffer: Buffer): ZipContent {
     const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataOffset + compressed;
     if (localFlags !== flags || localMethod !== method || localName !== name || dataEnd > centralOffset) throw new Error('Invalid ZIP local entry');
-    if (['[Content_Types].xml', 'word/document.xml', 'xl/workbook.xml'].includes(name)) {
+    if (requestedParts.includes(name)) {
       const compressedBytes = buffer.subarray(dataOffset, dataEnd);
       const content = method === 0 ? compressedBytes : inflateRawSync(compressedBytes, { maxOutputLength: 8 * 1024 * 1024 });
       if (content.length !== uncompressed) throw new Error('ZIP size mismatch');
@@ -93,11 +93,13 @@ function validOfficeArchive(contentType: string, buffer: Buffer): boolean {
 }
 
 export function readOfficeXml(buffer: Buffer, name: string): string {
-  const { entries, parts } = readZip(buffer);
-  if (!entries.some((entry) => entry.name === name)) throw new Error('Required Office XML is missing');
-  const content = parts.get(name);
-  if (!content) throw new Error('Office XML could not be read');
-  return content;
+  return readOfficeXmlParts(buffer, [name]).get(name) ?? '';
+}
+
+export function readOfficeXmlParts(buffer: Buffer, names: string[], requiredNames = names): Map<string, string> {
+  const { entries, parts } = readZip(buffer, names);
+  for (const name of requiredNames) if (!entries.some((entry) => entry.name === name) || !parts.has(name)) throw new Error('Required Office XML is missing');
+  return parts;
 }
 
 export function validateDocumentUpload(contentType: string, bytes: Buffer): boolean {

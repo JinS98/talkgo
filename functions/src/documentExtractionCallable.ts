@@ -1,6 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { extractDocumentText } from './documentTextExtraction.js';
+import { extractSpreadsheetText } from './spreadsheetExtraction.js';
 
 interface StorageBucket { file(path: string): { download(options: { validation: 'crc32c' }): Promise<[Buffer]> } }
 
@@ -18,7 +19,10 @@ export async function extractWorkspaceDocument(db: Firestore, bucket: StorageBuc
   const storagePath = `workspaces/${workspaceId}/uploads/${data.uploaderId}/${documentId}`;
   try {
     const [bytes] = await bucket.file(storagePath).download({ validation: 'crc32c' });
-    const result = await extractDocumentText(String(data.contentType), bytes);
+    const contentType = String(data.contentType);
+    const result = ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].includes(contentType)
+      ? extractSpreadsheetText(contentType, bytes)
+      : await extractDocumentText(contentType, bytes);
     return { documentId, name: data.name, ...result };
   } catch (error) {
     if (error instanceof HttpsError) throw error;
