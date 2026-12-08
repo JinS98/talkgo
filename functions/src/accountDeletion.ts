@@ -40,6 +40,7 @@ export async function deleteAccountData(db: Firestore, uid: string, email: strin
     deleteQuery(db, db.collection('workspaceInvites').where('invitedEmail', '==', email.toLowerCase())),
     deleteQuery(db, db.collection(`userBlocks/${uid}/blocked`)),
     deleteQuery(db, db.collectionGroup('blocked').where('blockedId', '==', uid)),
+    deleteQuery(db, db.collection('workspaceDocuments').where('uploaderId', '==', uid)),
   ]);
   await deleteInBatches(db, refs);
   for (const workspaceId of workspaceIds) {

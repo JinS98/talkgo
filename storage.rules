@@ -7,17 +7,27 @@ service firebase.storage {
     }
     function allowedType() {
       return request.resource.contentType == 'application/pdf'
+        || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         || request.resource.contentType == 'image/png'
         || request.resource.contentType == 'image/jpeg'
         || request.resource.contentType == 'text/plain'
         || request.resource.contentType == 'text/csv';
     }
+    function uploadRecordMatches(workspaceId, userId, fileId) {
+      let document = firestore.get(/databases/(default)/documents/workspaceDocuments/$(fileId)).data;
+      return document.workspaceId == workspaceId && document.uploaderId == userId
+        && document.documentId == fileId && document.status == 'PENDING'
+        && document.contentType == request.resource.contentType && document.size == request.resource.size;
+    }
     match /workspaces/{workspaceId}/uploads/{userId}/{fileId} {
       allow create: if signedIn() && request.auth.uid == userId && workspaceMember(workspaceId)
         && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024
-        && allowedType() && !request.resource.metadata.keys().hasAny(['scanStatus']);
+        && allowedType() && uploadRecordMatches(workspaceId, userId, fileId)
+        && !request.resource.metadata.keys().hasAny(['scanStatus']);
       allow get: if signedIn() && workspaceMember(workspaceId)
-        && resource.metadata.keys().hasAny(['scanStatus']) && resource.metadata.scanStatus == 'ready';
+        && resource.metadata.keys().hasAny(['scanStatus']) && resource.metadata.scanStatus == 'ready'
+        && firestore.get(/databases/(default)/documents/workspaceDocuments/$(fileId)).data.status == 'READY';
       allow list: if false;
       allow update: if false;
       allow delete: if signedIn() && request.auth.uid == userId && workspaceMember(workspaceId);

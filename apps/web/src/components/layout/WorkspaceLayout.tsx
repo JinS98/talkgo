@@ -45,6 +45,7 @@ const primaryViews: { id: AppView; label: string }[] = [
   { id: 'calendar', label: '캘린더' },
   { id: 'my-calendar', label: '내 일정' },
   { id: 'proposals', label: '모임 제안' },
+  { id: 'documents', label: '문서함' },
 ];
 
 function NavigationIcon({ view }: { view: AppView }) {
@@ -55,6 +56,7 @@ function NavigationIcon({ view }: { view: AppView }) {
     calendar: <><rect x="4" y="6" width="16" height="14" rx="2" /><path d="M8 4v4m8-4v4M4 10h16" /><path d="M9 14h2m3 0h2" /></>,
     'my-calendar': <><rect x="4" y="6" width="16" height="14" rx="2" /><path d="M8 4v4m8-4v4M4 10h16" /><path d="M8 14h3m2 0h3m-8 3h3" /></>,
     proposals: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 9h8m-8 4h8m-8 4h5" /></>,
+    documents: <><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V3.5Z" /><path d="M14 3.5V8h4M9 12h6m-6 3h6" /></>,
     workspace: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v2m0 15v2M2.5 12h2m15 0h2M5.3 5.3l1.4 1.4m10.6 10.6 1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" /></>,
   };
   return <span className={styles.navIcon}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[view]}</svg></span>;
@@ -68,6 +70,7 @@ export function WorkspaceLayout({ children, workspaceControls, accountControls, 
   const selectConversation = useWorkspaceNavigationStore((state) => state.selectConversation);
   const currentTitle = activeView === 'home' ? workspaceType === 'meetup' ? '모임 홈' : '업무 홈'
     : activeView === 'proposals' ? '모임 제안'
+    : activeView === 'documents' ? '문서함'
     : activeView === 'workspace' ? '워크스페이스 관리'
     : activeView === 'board' ? '업무 보드'
       : activeView === 'calendar' ? '캘린더'
@@ -88,7 +91,7 @@ export function WorkspaceLayout({ children, workspaceControls, accountControls, 
         <nav className={styles.primaryNav} aria-label="화면 전환">
           <span className={styles.railBrand}><img src="/favicon.svg" alt="Talkgo" /></span>
           <ul className={styles.primaryList}>
-            {primaryViews.filter(({ id }) => id === 'home' || id === 'chat' || id === 'my-calendar' || workspaceType === 'work' && (id === 'board' || id === 'calendar') || workspaceType === 'meetup' && id === 'proposals').map(({ id, label }) => <li key={id}>
+            {primaryViews.filter(({ id }) => id === 'home' || id === 'chat' || id === 'my-calendar' || workspaceType === 'work' && (id === 'board' || id === 'calendar' || id === 'documents') || workspaceType === 'meetup' && id === 'proposals').map(({ id, label }) => <li key={id}>
               <button className={`${styles.primaryButton} ${activeView === id ? styles.active : ''}`} type="button" aria-pressed={activeView === id} onClick={() => setView(id)}>
                 <NavigationIcon view={id} /><span>{label}</span>
               </button>

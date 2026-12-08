@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import type { Auth } from 'firebase/auth';
+import { collection, deleteDoc, doc, limit, onSnapshot, query, where, type Firestore, type Timestamp } from 'firebase/firestore';
+import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
+import type { Functions } from 'firebase/functions';
+import { callWorkspace } from '../workspace/workspaceApi';
+import styles from './WorkspaceDocumentsPanel.module.scss';
+
+const maximumBytes = 10 * 1024 * 1024;
+const types: Record<string, string> = {
+  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+};
+interface WorkspaceDocument { documentId: string; workspaceId: string; uploaderId: string; name: string; contentType: string; size: number; status: 'PENDING' | 'READY' | 'REJECTED'; createdAt?: Timestamp; rejectionReason?: string }
+
+function formatBytes(size: number) { return size < 1024 * 1024 ? `${Math.max(1, Math.ceil(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`; }
+function displayStatus(document: WorkspaceDocument) {
+  if (document.status === 'READY') return '사용 가능';
+  if (document.status === 'REJECTED') return '검증 실패';
+  return '보안 검사 중';
+}
+
+export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { auth: Auth; db: Firestore; functions: Functions; workspaceId: string }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [documents, setDocuments] = useState<WorkspaceDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => onSnapshot(query(collection(db, 'workspaceDocuments'), where('workspaceId', '==', workspaceId), limit(50)), (snapshot) => {
+    setDocuments(snapshot.docs.map((item) => item.data() as WorkspaceDocument).sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0)));
+    setLoading(false); setError('');
+  }, () => { setLoading(false); setError('문서 목록을 불러오지 못했습니다. 워크스페이스 접근 권한을 확인해 주세요.'); }), [db, workspaceId]);
+
+  async function upload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy) return;
+    const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+    const contentType = types[extension];
+    if (!contentType || file.type && file.type !== contentType) { setError('PDF, DOCX, XLSX, CSV, TXT, PNG, JPG 파일만 업로드할 수 있습니다.'); return; }
+    if (file.size < 1 || file.size > maximumBytes) { setError('파일 크기는 10MB 이하여야 합니다.'); return; }
+
+    setBusy(true); setError(''); setNotice('');
+    let documentId = '';
+    let uploaded = false;
+    try {
+      const record = await callWorkspace<{ documentId: string; storagePath: string }>(auth, functions, 'createWorkspaceDocumentUpload', {
+        workspaceId, name: file.name, contentType, size: file.size,
+      });
+      documentId = record.documentId;
+      await uploadBytes(ref(getStorage(auth.app), record.storagePath), file, { contentType, customMetadata: { documentId } });
+      uploaded = true;
+      setNotice('파일을 업로드했습니다. 서버에서 안전성 검사를 진행하고 있습니다.');
+    } catch (cause) {
+      if (documentId && !uploaded) await deleteDoc(doc(db, 'workspaceDocuments', documentId)).catch(() => undefined);
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+      setError(code.includes('permission-denied') ? '워크스페이스 권한이나 업로드 상태를 확인해 주세요.' : '파일을 업로드하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
+    } finally { setBusy(false); }
+  }
+
+  async function openDocument(document: WorkspaceDocument) {
+    try {
+      const url = await getDownloadURL(ref(getStorage(auth.app), `workspaces/${workspaceId}/uploads/${document.uploaderId}/${document.documentId}`));
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch { setError('파일을 열지 못했습니다. 검증이 끝났는지 확인해 주세요.'); }
+  }
+
+  return <section className={styles.page} aria-labelledby="documents-title">
+    <header className={styles.heading}><div><p className={styles.eyebrow}>WORKSPACE FILES</p><h1 id="documents-title">문서함</h1><p>문서를 올리면 서버가 권한·형식·파일 내용을 확인합니다. 검증된 파일만 멤버에게 공개됩니다.</p></div>
+      <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? '업로드 중…' : '파일 추가'}</button>
+      <input ref={inputRef} className={styles.fileInput} aria-label="업로드할 파일" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg" onChange={(event) => void upload(event)} />
+    </header>
+    <p className={styles.privacy}>최대 10MB · DOCX/XLSX 매크로와 암호화·비정상 압축 파일은 거부됩니다. 문서 내용 분석은 별도 실행 단계에서만 진행됩니다.</p>
+    {error && <p className={styles.error} role="alert">{error}</p>}{notice && <p className={styles.notice} role="status">{notice}</p>}
+    <section className={styles.list} aria-label="업로드한 문서">
+      {loading ? <p className={styles.empty} role="status">문서를 불러오는 중입니다…</p> : documents.length === 0 ? <p className={styles.empty}>아직 업로드한 문서가 없습니다.</p> : documents.map((item) => <article className={styles.item} key={item.documentId}>
+        <div className={styles.fileIcon} aria-hidden="true">{item.name.split('.').at(-1)?.toUpperCase().slice(0, 4)}</div>
+        <div className={styles.info}><strong title={item.name}>{item.name}</strong><small>{formatBytes(item.size)} · {item.createdAt?.toDate().toLocaleString('ko-KR') ?? '방금'} · {displayStatus(item)}</small>{item.status === 'REJECTED' && <small className={styles.rejection}>파일 검증을 통과하지 못했습니다. 지원 형식과 압축 상태를 확인해 주세요.</small>}</div>
+        {item.status === 'READY' && <button className={styles.open} type="button" onClick={() => void openDocument(item)}>열기</button>}
+      </article>)}
+    </section>
+  </section>;
+}

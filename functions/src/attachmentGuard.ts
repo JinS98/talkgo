@@ -5,10 +5,10 @@ import { onObjectFinalized } from 'firebase-functions/v2/storage';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
 import { assertRuntimeFeature } from './runtimeControls.js';
+import { documentContentTypes, validateDocumentUpload } from './documentValidation.js';
 
 const pathPattern = /^workspaces\/([A-Za-z0-9_-]{1,128})\/uploads\/([A-Za-z0-9_-]{1,128})\/([A-Za-z0-9_-]{1,128})$/;
 const maximumBytes = 10 * 1024 * 1024;
-const allowed = new Set(['application/pdf', 'image/png', 'image/jpeg', 'text/plain', 'text/csv']);
 const userDailyBytes = 50 * 1024 * 1024;
 const workspaceDailyBytes = 500 * 1024 * 1024;
 const globalDailyBytes = 10 * 1024 * 1024 * 1024;
@@ -70,51 +70,52 @@ async function releaseAttachment(name: string) {
   });
 }
 
-function actualTypeValid(contentType: string, bytes: Buffer): boolean {
-  if (contentType === 'application/pdf') return bytes.subarray(0, 5).toString('ascii') === '%PDF-';
-  if (contentType === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  if (contentType === 'image/jpeg') return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (contentType === 'text/plain' || contentType === 'text/csv') {
-    if (bytes.includes(0)) return false;
-    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; } catch { return false; }
-  }
-  return false;
-}
-
 export const validateUploadedAttachment = onObjectFinalized({ region: 'asia-northeast3' }, async (event) => {
   const object = event.data;
   const match = object.name?.match(pathPattern);
   if (!object.name || !match || !object.bucket) return;
   const db = getFirestore();
   const file = getStorage().bucket(object.bucket).file(object.name);
-  try { await assertRuntimeFeature(db, 'uploads'); } catch {
+  const documentRef = db.doc(`workspaceDocuments/${match[3]}`);
+  const document = await documentRef.get();
+  if (document.get('status') === 'READY' && object.metadata?.scanStatus === 'ready') return;
+  const rejectUpload = async (reason: string, details: Record<string, unknown> = {}) => {
+    if (document.exists) await documentRef.set({ status: 'REJECTED', rejectionReason: reason, rejectedAt: Timestamp.now() }, { merge: true });
     await file.delete({ ignoreNotFound: true });
-    logger.warn('Rejected attachment while uploads are disabled', { name: object.name });
+    logger.warn(reason, { name: object.name, ...details });
+  };
+  if (!document.exists || document.get('workspaceId') !== match[1] || document.get('uploaderId') !== match[2]
+    || document.get('documentId') !== match[3] || !['PENDING', 'READY'].includes(String(document.get('status')))) {
+    await file.delete({ ignoreNotFound: true });
+    logger.warn('Rejected attachment without a matching pending document record', { name: object.name });
+    return;
+  }
+  try { await assertRuntimeFeature(db, 'uploads'); } catch {
+    await rejectUpload('Rejected attachment while uploads are disabled');
     return;
   }
   const size = Number(object.size);
   const contentType = object.contentType || '';
-  if (!Number.isSafeInteger(size) || size < 1 || size > maximumBytes || !allowed.has(contentType)) {
-    await file.delete({ ignoreNotFound: true });
-    logger.warn('Rejected attachment metadata', { name: object.name, size, contentType });
+  if (!Number.isSafeInteger(size) || size < 1 || size > maximumBytes || size !== document.get('size')
+    || contentType !== document.get('contentType') || !documentContentTypes.has(contentType)) {
+    await rejectUpload('Rejected attachment metadata', { size, contentType });
     return;
   }
-  const [sample] = await file.download({ start: 0, end: Math.min(size - 1, 4095) });
-  if (!actualTypeValid(contentType, sample)) {
-    await file.delete({ ignoreNotFound: true });
-    logger.warn('Rejected attachment signature', { name: object.name, contentType });
+  const [bytes] = await file.download();
+  if (!validateDocumentUpload(contentType, bytes)) {
+    await rejectUpload('Rejected attachment signature or archive safety check', { contentType });
     return;
   }
   if (!await reserveAttachment(object.name, match[1], match[2], size)) {
-    await file.delete({ ignoreNotFound: true });
-    logger.warn('Rejected attachment quota', { name: object.name, size });
+    await rejectUpload('Rejected attachment quota', { size });
     return;
   }
   try {
     await file.setMetadata({ metadata: { ...(object.metadata || {}), scanStatus: 'ready', validatedAt: new Date().toISOString() } });
     await markAttachmentReady(object.name);
+    await documentRef.update({ status: 'READY', validatedAt: Timestamp.now() });
   } catch (error) {
-    await file.delete({ ignoreNotFound: true });
+    await rejectUpload('Rejected attachment finalization error');
     await releaseAttachment(object.name);
     throw error;
   }
@@ -127,6 +128,12 @@ export const purgeQuarantinedAttachments = onSchedule({ schedule: 'every 24 hour
   for (const file of files.filter((candidate) => candidate.name.includes('/uploads/') && candidate.metadata.metadata?.scanStatus !== 'ready'
     && Date.parse(candidate.metadata.timeCreated || '') < cutoff)) {
     await releaseAttachment(file.name);
+    const match = file.name.match(pathPattern);
+    if (match) {
+      const documentRef = getFirestore().doc(`workspaceDocuments/${match[3]}`);
+      const document = await documentRef.get();
+      if (document.get('status') === 'PENDING') await documentRef.update({ status: 'REJECTED', rejectionReason: '검증 기한 초과', rejectedAt: Timestamp.now() });
+    }
     await file.delete({ ignoreNotFound: true });
   }
 });

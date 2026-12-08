@@ -1,0 +1,23 @@
+.page { width:min(100%,1000px); margin:0 auto; color:var(--ink); }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:20px; }
+.heading h1 { margin:0; font-size:clamp(24px,3vw,32px); letter-spacing:-.04em; }
+.heading p:last-child { max-width:640px; margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.55; }
+.eyebrow { margin:0 0 7px; color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.12em; }
+.heading > button,.open { min-height:40px; padding:9px 14px; border:1px solid var(--accent); border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; font-size:12px; font-weight:750; white-space:nowrap; }
+.heading > button:disabled { cursor:wait; opacity:.6; }
+.fileInput { display:none; }
+.privacy { margin:20px 0 14px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:#fafbfc; color:var(--muted); font-size:11px; line-height:1.5; }
+.list { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.item { display:flex; align-items:center; gap:12px; padding:13px 16px; }
+.item + .item { border-top:1px solid var(--line); }
+.fileIcon { display:grid; flex:0 0 38px; height:38px; place-items:center; border-radius:8px; background:var(--accent-soft); color:var(--accent); font-size:9px; font-weight:800; }
+.info { display:grid; min-width:0; flex:1; gap:4px; }
+.info strong { overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.info small { color:var(--muted); font-size:10px; }
+.info .rejection { color:#9c3e50; }
+.open { min-height:34px; padding:6px 10px; }
+.empty { margin:0; padding:28px 18px; color:var(--muted); font-size:12px; text-align:center; }
+.error,.notice { margin:12px 0; padding:10px 12px; border-radius:7px; font-size:11px; }
+.error { border:1px solid #f1d5db; background:#fff2f4; color:#9c3e50; }
+.notice { border:1px solid #cfe8de; background:#ecf8f3; color:#176b59; }
+@media(max-width:600px) { .heading { align-items:flex-start; flex-direction:column; gap:12px; } .heading > button { min-height:44px; } .item { gap:9px; padding:11px; } .info small { line-height:1.4; } }

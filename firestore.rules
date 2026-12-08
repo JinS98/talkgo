@@ -188,6 +188,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /workspaceDocuments/{documentId} {
+      allow get, list: if isMember(resource.data.workspaceId);
+      allow create: if signedIn() && isMember(request.resource.data.workspaceId)
+        && request.resource.data.keys().hasOnly(['documentId', 'workspaceId', 'uploaderId', 'name', 'contentType', 'size', 'status', 'createdAt'])
+        && request.resource.data.documentId == documentId
+        && request.resource.data.uploaderId == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 160
+        && request.resource.data.contentType is string
+        && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 10 * 1024 * 1024
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && isMember(resource.data.workspaceId)
+        && resource.data.uploaderId == request.auth.uid && resource.data.status == 'PENDING';
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

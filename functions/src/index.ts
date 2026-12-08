@@ -25,6 +25,7 @@ import { openDirectMessage } from './directMessages.js';
 import { setMemberBlock, listMemberBlocks, createMessageReport, listMessageReports as listReports, resolveMessageReport as resolveReport } from './chatSafety.js';
 import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettings } from './pushNotifications.js';
 import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
+import { createWorkspaceDocumentRecord } from './workspaceDocuments.js';
 import { readDailyUsage, readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
 import { deleteAccountData } from './accountDeletion.js';
 
@@ -38,6 +39,11 @@ const kakaoRestApiKey = defineSecret('KAKAO_REST_API_KEY');
 const inviteLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 export { validateUploadedAttachment, purgeQuarantinedAttachments };
+
+export const createWorkspaceDocumentUpload = onCall({ region, enforceAppCheck }, async (request) => {
+  const user = await activeUser(request);
+  return createWorkspaceDocumentRecord(db, user.uid, request.data);
+});
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {
   const user = await activeUser(request);
