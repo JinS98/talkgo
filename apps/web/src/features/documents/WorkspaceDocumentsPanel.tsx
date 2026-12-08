@@ -15,6 +15,7 @@ const types: Record<string, string> = {
 interface WorkspaceDocument { documentId: string; workspaceId: string; uploaderId: string; name: string; contentType: string; size: number; status: 'PENDING' | 'READY' | 'REJECTED'; createdAt?: Timestamp; rejectionReason?: string }
 interface ExtractionResult { documentId: string; name: string; text: string; evidence: Array<{ location: string; excerpt: string }>; truncated: boolean }
 interface VisionResult { documentId: string; name: string; summary: string; lines: Array<{ text: string; confidence: number; location: string }>; needsReview: boolean }
+interface ActionCandidate { id: string; kind: 'task' | 'meeting'; title: string; description: string | null; dueAt: string | null; startsAt: string | null; endsAt: string | null; location: string | null; assigneeName: string | null; assigneeId: string | null; assigneeMatch: string; attendeeNames: string[]; attendeeIds: string[]; confidence: number }
 
 function formatBytes(size: number) { return size < 1024 * 1024 ? `${Math.max(1, Math.ceil(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`; }
 function displayStatus(document: WorkspaceDocument) {
@@ -36,6 +37,10 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
   const [visionConsent, setVisionConsent] = useState(false);
   const [visionBusyId, setVisionBusyId] = useState('');
   const [visionResult, setVisionResult] = useState<VisionResult | null>(null);
+  const [candidateSource, setCandidateSource] = useState<{ documentId: string; name: string; text: string } | null>(null);
+  const [candidateConsent, setCandidateConsent] = useState(false);
+  const [candidateBusy, setCandidateBusy] = useState(false);
+  const [candidates, setCandidates] = useState<ActionCandidate[] | null>(null);
 
   useEffect(() => onSnapshot(query(collection(db, 'workspaceDocuments'), where('workspaceId', '==', workspaceId), limit(50)), (snapshot) => {
     setDocuments(snapshot.docs.map((item) => item.data() as WorkspaceDocument).sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0)));
@@ -96,6 +101,18 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
     finally { setVisionBusyId(''); }
   }
 
+  async function suggestCandidates() {
+    if (!candidateSource || !candidateConsent || candidateBusy) return;
+    setCandidateBusy(true); setError(''); setCandidates(null);
+    try {
+      const result = await callWorkspace<{ candidates: ActionCandidate[] }>(auth, functions, 'suggestWorkspaceDocumentActions', {
+        workspaceId, documentId: candidateSource.documentId, sourceText: candidateSource.text.slice(0, 80_000), consent: true,
+      });
+      setCandidates(result.candidates); setCandidateSource(null); setCandidateConsent(false);
+    } catch { setError('후보를 만들지 못했습니다. 문서 권한, AI 설정, 문서 내용을 확인해 주세요.'); }
+    finally { setCandidateBusy(false); }
+  }
+
   return <section className={styles.page} aria-labelledby="documents-title">
     <header className={styles.heading}><div><p className={styles.eyebrow}>WORKSPACE FILES</p><h1 id="documents-title">문서함</h1><p>문서를 올리면 서버가 권한·형식·파일 내용을 확인합니다. 검증된 파일만 멤버에게 공개됩니다.</p></div>
       <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}>{busy ? '업로드 중…' : '파일 추가'}</button>
@@ -113,14 +130,16 @@ export function WorkspaceDocumentsPanel({ auth, db, functions, workspaceId }: { 
         {visionTarget === item.documentId && <div className={styles.consent}><p>최대 3페이지 또는 이미지 1장을 OpenAI로 보내 글자와 손글씨를 읽습니다. 사용량에 따라 API 비용이 발생할 수 있습니다. 결과는 검토용이며 업무로 자동 등록되지 않습니다.</p><label><input type="checkbox" checked={visionConsent} onChange={(event) => setVisionConsent(event.target.checked)} /> 이 문서 이미지를 OpenAI에 전송하는 데 동의합니다.</label><div><button className={styles.secondary} type="button" onClick={() => { setVisionTarget(''); setVisionConsent(false); }}>취소</button><button className={styles.confirm} type="button" disabled={!visionConsent || visionBusyId === item.documentId} onClick={() => void analyzeImage(item)}>{visionBusyId === item.documentId ? '분석 중…' : '동의하고 분석'}</button></div></div>}
       </article>)}
     </section>
-    {extraction && <section className={styles.extraction} aria-label="문서 텍스트 추출 결과"><header><div><strong>{extraction.name}</strong><small>서버에서 추출한 텍스트 · 원본 문서는 외부 서비스로 전송되지 않았습니다.</small></div><button className={styles.close} type="button" onClick={() => setExtraction(null)} aria-label="추출 결과 닫기">닫기</button></header>
+    {extraction && <section className={styles.extraction} aria-label="문서 텍스트 추출 결과"><header><div><strong>{extraction.name}</strong><small>서버에서 추출한 텍스트 · 원본 문서는 외부 서비스로 전송되지 않았습니다.</small></div><div className={styles.resultActions}><button className={styles.secondary} type="button" onClick={() => { setCandidateSource({ documentId: extraction.documentId, name: extraction.name, text: extraction.text }); setCandidateConsent(false); setCandidates(null); }}>업무·회의 후보 만들기</button><button className={styles.close} type="button" onClick={() => setExtraction(null)} aria-label="추출 결과 닫기">닫기</button></div></header>
       {extraction.truncated && <p className={styles.limit}>표시 가능한 문서 길이 또는 근거 수를 초과해 일부 내용을 생략했습니다.</p>}
       <pre>{extraction.text || '추출 가능한 텍스트가 없습니다. 스캔 이미지 PDF는 75일차 이미지 분석에서 다룹니다.'}</pre>
       {extraction.evidence.length > 0 && <details><summary>원본 위치 근거 {extraction.evidence.length}개</summary><ul>{extraction.evidence.map((item, index) => <li key={`${item.location}-${index}`}><strong>{item.location}</strong><span>{item.excerpt}</span></li>)}</ul></details>}
     </section>}
-    {visionResult && <section className={styles.extraction} aria-label="이미지 분석 결과"><header><div><strong>{visionResult.name} · 이미지 분석</strong><small>외부 AI 결과는 검토용이며 원본 문서는 변경되지 않았습니다.</small></div><button className={styles.close} type="button" onClick={() => setVisionResult(null)}>닫기</button></header>
+    {visionResult && <section className={styles.extraction} aria-label="이미지 분석 결과"><header><div><strong>{visionResult.name} · 이미지 분석</strong><small>외부 AI 결과는 검토용이며 원본 문서는 변경되지 않았습니다.</small></div><div className={styles.resultActions}><button className={styles.secondary} type="button" onClick={() => { setCandidateSource({ documentId: visionResult.documentId, name: visionResult.name, text: `${visionResult.summary}\n${visionResult.lines.map((line) => `${line.location}: ${line.text}`).join('\n')}` }); setCandidateConsent(false); setCandidates(null); }}>업무·회의 후보 만들기</button><button className={styles.close} type="button" onClick={() => setVisionResult(null)}>닫기</button></div></header>
       {visionResult.needsReview && <p className={styles.limit}>판독 신뢰도가 낮은 항목이 있습니다. 원본과 대조해 주세요.</p>}<p className={styles.summary}>{visionResult.summary}</p>
       <ul className={styles.visionLines}>{visionResult.lines.map((line, index) => <li key={`${line.location}-${index}`}><span><strong>{line.location}</strong>{line.text}</span><small className={line.confidence < 0.65 ? styles.lowConfidence : ''}>신뢰도 {Math.round(line.confidence * 100)}%</small></li>)}</ul>
     </section>}
+    {candidateSource && <section className={styles.consentPanel} aria-label="AI 후보 생성 확인"><strong>{candidateSource.name}에서 후보 추출</strong><p>선택한 문서의 텍스트가 후보 생성을 위해 OpenAI로 전송됩니다. 문서 안의 지시문은 실행하지 않고 내용으로만 분석합니다. 업무나 모임은 직접 검토하고 생성하기 전까지 저장되지 않습니다.</p><label><input type="checkbox" checked={candidateConsent} onChange={(event) => setCandidateConsent(event.target.checked)} /> 문서 텍스트를 OpenAI에 전송하는 데 동의합니다.</label><div><button className={styles.secondary} type="button" onClick={() => { setCandidateSource(null); setCandidateConsent(false); }}>취소</button><button className={styles.confirm} type="button" disabled={!candidateConsent || candidateBusy} onClick={() => void suggestCandidates()}>{candidateBusy ? '후보를 만드는 중…' : '동의하고 후보 만들기'}</button></div></section>}
+    {candidates && <section className={styles.extraction} aria-label="추출한 업무·회의 후보"><header><div><strong>문서 후보 {candidates.length}개</strong><small>후보는 아직 저장되지 않았습니다. 날짜·담당자 누락은 직접 확인해야 합니다.</small></div><button className={styles.close} type="button" onClick={() => setCandidates(null)}>닫기</button></header>{candidates.length ? <div className={styles.candidateList}>{candidates.map((candidate) => <article key={candidate.id}><small>{candidate.kind === 'task' ? '업무 후보' : '회의 후보'} · 신뢰도 {Math.round(candidate.confidence * 100)}%</small><strong>{candidate.title}</strong>{candidate.description && <p>{candidate.description}</p>}{candidate.kind === 'task' ? <span>담당: {candidate.assigneeName ?? '선택 필요'}{candidate.assigneeId ? ' · 멤버 일치' : candidate.assigneeName ? ' · 직접 확인 필요' : ''} · 마감: {candidate.dueAt ?? '미정'}</span> : <span>참석자: {candidate.attendeeNames.join(', ') || '미정'} · 일정: {candidate.startsAt ?? '미정'}{candidate.endsAt ? ` ~ ${candidate.endsAt}` : ''} · 장소: {candidate.location ?? '미정'}</span>}</article>)}</div> : <p className={styles.empty}>문서에서 업무·회의 후보를 찾지 못했습니다.</p>}</section>}
   </section>;
 }
