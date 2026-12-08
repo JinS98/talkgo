@@ -36,7 +36,7 @@
 .conversationButton > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .conversationButton:hover { background:#eceef5; }
 .conversationButton.active { background:var(--accent-soft); color:#4538ae; font-weight:750; }
-.conversationButton:focus-visible,.manageLink:focus-visible,.primaryButton:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.conversationButton:focus-visible,.manageLink:focus-visible,.primaryButton:focus-visible { outline:2px solid var(--focus-outline); outline-offset:2px; }
 .channelIcon { width:18px; color:#9aa3b2; font-size:17px; text-align:center; }
 .conversationButton.active .channelIcon { color:var(--accent); }
 .conversationGroups .sectionLabel span { margin-left:4px; color:#a1aaba; }

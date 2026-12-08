@@ -9,7 +9,7 @@
 .body > label,.row label { display:grid; gap:6px; color:#59677a; font-size:11px; font-weight:700; }
 .body input:not([type=checkbox]),.body textarea,.body select { width:100%; min-height:38px; padding:9px 10px; border:1px solid #d7deea; border-radius:7px; background:#fff; color:#263248; font:inherit; font-size:12px; }
 .body textarea { resize:vertical; }
-.body input:focus,.body textarea:focus,.body select:focus { outline:2px solid #7760d655; border-color:#7760d6; }
+.body input:focus,.body textarea:focus,.body select:focus { border-color:var(--focus-color); }
 .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .body fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; padding:10px 12px; border:1px solid #dfe4ec; border-radius:7px; }
 .body legend { padding:0 4px; color:#59677a; font-size:11px; font-weight:700; }

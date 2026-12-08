@@ -29,14 +29,14 @@
 .form { padding:4px 28px 18px; }
 .field { display:grid; grid-template-columns:120px minmax(0,1fr); align-items:center; gap:14px; min-width:0; padding:10px 0; border-bottom:1px solid #edf0f3; color:#5f6b7d; font-size:11px; font-weight:700; }
 .field > span { padding-left:2px; }
-.field input,.field select,.field textarea { width:100%; min-width:0; min-height:37px; padding:8px 10px; border:1px solid #dce1e8; border-radius:6px; outline:0; background:#fff; color:#283345; font:inherit; font-size:12px; font-weight:500; }
+.field input,.field select,.field textarea { width:100%; min-width:0; min-height:37px; padding:8px 10px; border:1px solid #dce1e8; border-radius:6px; background:#fff; color:#283345; font:inherit; font-size:12px; font-weight:500; }
 .field textarea { min-height:76px; resize:vertical; line-height:1.5; }
 .descriptionField { align-items:start; }
-.field input:focus,.field select:focus,.field textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px #5849c818; }
+.field input:focus,.field select:focus,.field textarea:focus { border-color:var(--focus-color); }
 .field input::placeholder,.field textarea::placeholder { color:#a1aaba; }
 .dueTrigger { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-width:0; min-height:37px; padding:8px 10px; border:1px solid #dce1e8; border-radius:6px; background:#fff; color:#8590a0; cursor:pointer; text-align:left; font:inherit; font-size:12px; font-weight:500; }
 .dueTrigger:hover { border-color:#9f9bcf; background:#fbfaff; }
-.dueTrigger:focus-visible,.dueTrigger[aria-expanded="true"] { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px #5849c818; }
+.dueTrigger:focus-visible,.dueTrigger[aria-expanded="true"] { border-color:var(--focus-color); }
 .dueTrigger svg { flex:0 0 17px; width:17px; height:17px; color:#5d52ba; }
 .dueSelected { color:#283345; }
 .duePopover { position:absolute; z-index:10; display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr); height:354px; overflow:hidden; border:1px solid #d9dfea; border-radius:10px; background:#fff; box-shadow:0 20px 50px #18223940,0 2px 8px #18223918; color:#263245; font-size:12px; }

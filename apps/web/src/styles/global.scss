@@ -15,6 +15,10 @@
   --soft-text: #526075;
   --muted: #677284;
   --line: #e4e8ef;
+  --focus-color: #5f4fca;
+  --focus-outline: #b9b0ef;
+  --focus-ring: #5849c822;
+  --control-border: #d9dfeb;
 }
 
 * {
@@ -30,9 +34,23 @@ a {
   color: inherit;
 }
 
+:where(input, select, textarea) {
+  border-color: var(--control-border);
+  transition: border-color .14s ease, background-color .14s ease;
+}
+
+:where(input, select, textarea):focus {
+  border-color: var(--focus-color);
+}
+
 :where(button, input, select, textarea, a, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
+}
+
+::selection {
+  background: #e9e5ff;
+  color: var(--ink);
 }
 
 @media (prefers-reduced-motion: reduce) {
