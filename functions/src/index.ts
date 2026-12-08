@@ -28,6 +28,7 @@ import { registerPushToken, removePushToken, sendPushForNotice, updatePushSettin
 import { purgeQuarantinedAttachments, validateUploadedAttachment } from './attachmentGuard.js';
 import { createWorkspaceDocumentRecord } from './workspaceDocuments.js';
 import { extractWorkspaceDocument } from './documentExtractionCallable.js';
+import { analyzeDocumentImage } from './documentVision.js';
 import { readDailyUsage, readRuntimeControls, setRuntimeControl } from './runtimeControls.js';
 import { deleteAccountData } from './accountDeletion.js';
 
@@ -50,6 +51,11 @@ export const createWorkspaceDocumentUpload = onCall({ region, enforceAppCheck },
 export const extractWorkspaceDocumentText = onCall({ region, enforceAppCheck, timeoutSeconds: 120, memory: '1GiB' }, async (request) => {
   const user = await activeUser(request);
   return extractWorkspaceDocument(db, getStorage().bucket(), user.uid, request.data);
+});
+
+export const analyzeWorkspaceDocumentImage = onCall({ region, enforceAppCheck, timeoutSeconds: 120, memory: '1GiB', secrets: [taskAiKey] }, async (request) => {
+  const user = await activeUser(request);
+  return analyzeDocumentImage(db, user.uid, request.data, taskAiKey.value(), fetch, process.env.OPENAI_TASK_MODEL || 'gpt-4.1-mini');
 });
 
 export const createTask = onCall({ region, enforceAppCheck }, async (request) => {
